@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>덜 하기 회의</title>
+  <meta name="description" content="학년 교육과정 평가회에서 올해 한 일을 배움과 품 판 위에 함께 놓고, 내년에 하지 않을 다섯과 집중할 셋을 한 장 선언문으로 뽑습니다.">
+  <meta name="theme-color" content="#e7d7b6">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/hand-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+
+  <header class="top">
+    <div class="brand">
+      <h1 class="hand title">덜 하기 회의</h1>
+      <p class="lede" id="lede">올해 한 일을 판 위에 함께 놓고, 내년에 하지 않을 일을 고릅니다.</p>
+    </div>
+    <nav class="steps" id="steps" aria-label="회의 순서">
+      <button type="button" class="step" data-step="make"><span class="step-no" aria-hidden="true">1</span>카드 만들기</button>
+      <button type="button" class="step" data-step="board"><span class="step-no" aria-hidden="true">2</span>판에 놓기</button>
+      <button type="button" class="step" data-step="decl"><span class="step-no" aria-hidden="true">3</span>선언문</button>
+    </nav>
+    <div class="tools" id="tools">
+      <button type="button" class="tool" id="btn-sound" aria-pressed="true">소리 켬</button>
+      <details class="menu" id="file-menu">
+        <summary class="tool">회의 파일</summary>
+        <div class="menu-body">
+          <button type="button" class="menu-item" id="btn-export">회의 파일로 받기 (.json)</button>
+          <label class="menu-item file-label">회의 파일 불러오기<input type="file" id="import-file" class="file-input" accept=".json,application/json"></label>
+          <label class="menu-item file-label">선언문 파일 열기<input type="file" id="decl-file" class="file-input" accept=".json,application/json"></label>
+          <button type="button" class="menu-item danger" id="btn-reset">새 회의 시작</button>
+          <p class="menu-note">회의는 이 브라우저에만 저장됩니다. 다른 기기로 옮길 때 회의 파일을 받아 가세요.</p>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="status" hidden></div>
+
+  <main id="main" tabindex="-1">
+    <!-- 1. 카드 만들기 -->
+    <section class="view view-make" id="view-make" aria-labelledby="h-make" hidden>
+      <h2 class="sr-only" id="h-make">1단계: 카드 만들기</h2>
+      <div class="make-grid">
+        <div class="make-left">
+          <section class="panel setup" aria-labelledby="h-setup">
+            <h3 class="hand panel-title" id="h-setup">회의 준비</h3>
+            <div class="field">
+              <label for="meeting-title">회의 이름</label>
+              <input id="meeting-title" type="text" maxlength="80" autocomplete="off" placeholder="예: 4학년 교육과정 평가회">
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="meeting-date">날짜</label>
+                <input id="meeting-date" type="date">
+              </div>
+              <div class="field narrow">
+                <label for="people">모인 사람</label>
+                <span class="unit"><input id="people" type="number" min="1" max="30" inputmode="numeric">명</span>
+              </div>
+              <div class="field narrow">
+                <label for="per-person">사람마다 스티커</label>
+                <span class="unit"><input id="per-person" type="number" min="1" max="10" inputmode="numeric">장</span>
+              </div>
+            </div>
+            <p class="hint">사람은 이름 없이 1번, 2번으로만 셉니다. 카드에도 맡은 사람을 적지 않아요. 사람이 아니라 일에 대해 이야기합니다.</p>
+          </section>
+
+          <section class="panel seeds" aria-labelledby="h-seeds">
+            <h3 class="hand panel-title" id="h-seeds">학교에서 흔히 하는 일</h3>
+            <p class="hint">누르면 카드가 됩니다. 올해 우리 학년이 하지 않은 일은 건너뛰세요.</p>
+            <div id="seed-groups"></div>
+          </section>
+
+          <section class="panel custom" aria-labelledby="h-custom">
+            <h3 class="hand panel-title" id="h-custom">직접 쓰기</h3>
+            <form id="custom-form" class="custom-form" novalidate>
+              <div class="field grow">
+                <label for="custom-title">일 이름</label>
+                <input id="custom-title" type="text" maxlength="40" autocomplete="off" placeholder="예: 학년 체육 대회 준비">
+              </div>
+              <div class="field narrow">
+                <label for="custom-hours">든 시간</label>
+                <span class="unit"><input id="custom-hours" type="text" inputmode="decimal" maxlength="6" placeholder="어림">시간</span>
+              </div>
+              <button class="btn" type="submit">카드 만들기</button>
+            </form>
+            <p class="form-msg" id="custom-msg" role="status"></p>
+          </section>
+        </div>
+
+        <section class="panel deck-panel" aria-labelledby="h-deck">
+          <div class="deck-head">
+            <h3 class="hand panel-title" id="h-deck">만든 카드</h3>
+            <p class="deck-count" id="deck-count"></p>
+          </div>
+          <div class="explain">
+            <p><b>든 시간</b>은 학년 선생님들이 한 해 동안 그 일에 함께 쓴 시간을 어림으로 적어요. 몰라도 비워 두면 됩니다.</p>
+            <p><b>의무</b>는 법이나 지침으로 꼭 해야 하는 일에 사람이 거는 잠금입니다. 무엇이 의무인지는 이 앱이 정하지 않아요. 잠근 카드는 그만둠 통에 들어가지 않고 '어떻게 덜 품 들게 할까'로만 갑니다.</p>
+          </div>
+          <p class="empty" id="deck-empty">아직 카드가 없어요. 왼쪽 목록에서 고르거나 직접 써 주세요.</p>
+          <ol class="deck" id="deck"></ol>
+          <div class="deck-foot">
+            <p class="deck-summary" id="deck-summary"></p>
+            <button type="button" class="btn primary" id="go-board">판으로 가져가기</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 2. 판 -->
+    <section class="view view-board" id="view-board" aria-labelledby="h-board" hidden>
+      <h2 class="sr-only" id="h-board">2단계: 판에 놓기</h2>
+      <div class="vote-bar" id="vote-bar">
+        <button type="button" class="btn" id="vote-toggle" aria-pressed="false">스티커 붙이기</button>
+        <div class="vote-controls" id="vote-controls" hidden>
+          <div class="seg-group" role="group" aria-labelledby="voter-label">
+            <span class="seg-label" id="voter-label">붙이는 사람</span>
+            <div class="seg" id="voter-seg"></div>
+          </div>
+          <div class="seg-group" role="group" aria-labelledby="kind-label">
+            <span class="seg-label" id="kind-label">스티커</span>
+            <div class="seg" id="kind-seg">
+              <button type="button" class="seg-btn kind-stop" data-kind="stop" aria-pressed="true">그만 <span class="left" id="left-stop"></span></button>
+              <button type="button" class="seg-btn kind-focus" data-kind="focus" aria-pressed="false">힘 모을 <span class="left" id="left-focus"></span></button>
+            </div>
+          </div>
+        </div>
+        <p class="vote-hint" id="vote-hint">카드를 끌어 판에 놓으며 이야기하세요. 다 놓으면 스티커를 붙입니다.</p>
+        <button type="button" class="btn ghost" id="auto-stop">그만 스티커 많은 카드를 통으로</button>
+      </div>
+
+      <div class="board-grid" id="board-grid">
+        <section class="tray-panel zone" aria-labelledby="h-tray" data-drop="tray">
+          <h3 class="hand zone-title" id="h-tray">놓을 카드 <span class="count" id="tray-count"></span></h3>
+          <div class="tray zone" id="tray" data-drop="tray"></div>
+          <p class="zone-empty" id="tray-empty">카드를 모두 놓았어요. 판 위 카드를 여기로 끌면 되돌아와요.</p>
+          <button type="button" class="tray-add" id="tray-add">카드 더 만들기</button>
+        </section>
+
+        <section class="board-panel" aria-labelledby="h-board-axes">
+          <h3 class="sr-only" id="h-board-axes">판: 가로는 든 품, 세로는 아이 배움에 닿은 정도</h3>
+          <div class="board-frame">
+            <div class="axis-y" aria-hidden="true"><span>높다</span><b>아이 배움에 닿은 정도</b><span>낮다</span></div>
+            <div class="board zone" id="board" data-drop="board">
+              <div class="quad q-tl" data-q="tl"><p class="q-name">품은 작고 배움은 큰 일</p><p class="q-total" id="qt-tl"></p></div>
+              <div class="quad q-tr" data-q="tr"><p class="q-name">품도 크고 배움도 큰 일</p><p class="q-total" id="qt-tr"></p></div>
+              <div class="quad q-bl" data-q="bl"><p class="q-name">품도 작고 배움도 작은 일</p><p class="q-total" id="qt-bl"></p></div>
+              <div class="quad q-br" data-q="br"><p class="q-name">품은 크고 배움은 작은 일</p><p class="q-total" id="qt-br"></p></div>
+              <div class="board-cards" id="board-cards"></div>
+            </div>
+            <div class="axis-x" aria-hidden="true"><span>작다</span><b>든 품</b><span>크다</span></div>
+          </div>
+        </section>
+
+        <aside class="side-panel" aria-label="모래시계와 통">
+          <div class="glass-box">
+            <canvas id="hourglass" class="hourglass" width="132" height="220" role="img" aria-label="모래시계"></canvas>
+            <div class="glass-read">
+              <p class="glass-label">내년에 돌아오는 시간</p>
+              <p class="glass-num hand" id="returned-num">약 0시간</p>
+              <p class="glass-sub">그만둠 통에 넣은 일, 어림</p>
+              <p class="glass-label second">품 크고 배움 작은 칸</p>
+              <p class="glass-num2" id="cut-num">약 0시간</p>
+            </div>
+          </div>
+          <section class="bin zone" id="bin" data-drop="stop" aria-labelledby="h-bin">
+            <h3 class="hand zone-title" id="h-bin">그만둠 <span class="count" id="bin-count"></span></h3>
+            <div class="zone-cards" id="bin-cards"></div>
+            <p class="zone-empty" id="bin-empty">내년에 하지 않을 일을 여기에 넣어요.</p>
+          </section>
+          <section class="lane zone" id="lane" data-drop="lighten" aria-labelledby="h-lane">
+            <h3 class="hand zone-title" id="h-lane">어떻게 덜 품 들게 할까 <span class="count" id="lane-count"></span></h3>
+            <div class="zone-cards" id="lane-cards"></div>
+            <p class="zone-empty" id="lane-empty">의무로 잠근 일이나 줄여서 할 일을 여기에 둬요.</p>
+          </section>
+        </aside>
+      </div>
+
+      <div class="card-panel" id="card-panel" role="region" aria-labelledby="cp-name" hidden>
+        <div class="cp-head">
+          <p class="cp-title"><span class="cp-kicker">고른 카드</span> <strong id="cp-name"></strong> <span class="cp-where" id="cp-where"></span></p>
+          <button type="button" class="tool" id="cp-close">닫기</button>
+        </div>
+        <div class="cp-buttons">
+          <div class="cp-quads" role="group" aria-label="판의 칸으로 옮기기">
+            <button type="button" class="cp-btn" data-q="tl">품 작고<br>배움 큼</button>
+            <button type="button" class="cp-btn" data-q="tr">품 크고<br>배움 큼</button>
+            <button type="button" class="cp-btn" data-q="bl">품 작고<br>배움 작음</button>
+            <button type="button" class="cp-btn warm" data-q="br">품 크고<br>배움 작음</button>
+          </div>
+          <div class="cp-places" role="group" aria-label="판 밖으로 옮기기">
+            <button type="button" class="cp-btn stop" data-place="stop">그만둠 통</button>
+            <button type="button" class="cp-btn" data-place="lighten">덜 품 들게</button>
+            <button type="button" class="cp-btn" data-place="tray">놓을 카드로</button>
+          </div>
+        </div>
+        <p class="cp-keys">판 위 카드는 화살표로 조금씩, Shift와 화살표로 옆 칸으로 옮깁니다. Esc로 닫아요.</p>
+      </div>
+
+      <div class="view-foot">
+        <button type="button" class="btn primary" id="go-decl">선언문 만들기</button>
+      </div>
+    </section>
+
+    <!-- 3. 선언문 -->
+    <section class="view view-decl" id="view-decl" aria-labelledby="h-decl" hidden>
+      <h2 class="sr-only" id="h-decl">3단계: 선언문</h2>
+      <div class="decl-bar">
+        <button type="button" class="btn" id="btn-print">인쇄</button>
+        <button type="button" class="btn" id="btn-png">그림(PNG)으로 받기</button>
+        <button type="button" class="btn" id="btn-share">링크 복사</button>
+        <button type="button" class="btn ghost" id="btn-decl-json">선언문 파일 받기</button>
+      </div>
+      <div class="decl-notes" id="decl-notes"></div>
+      <div class="decl-host" id="decl-host"></div>
+    </section>
+
+    <!-- 나눠 받은 선언문(읽기 전용) -->
+    <section class="view view-shared" id="view-shared" aria-labelledby="h-shared" hidden>
+      <h2 class="sr-only" id="h-shared">나눠 받은 선언문</h2>
+      <div class="decl-bar">
+        <button type="button" class="btn" id="btn-review" aria-pressed="false">3월 돌아보기</button>
+        <button type="button" class="btn" id="btn-print-shared">인쇄</button>
+        <a class="btn ghost" id="btn-home" href="./">내 회의 열기</a>
+      </div>
+      <div class="review-summary" id="review-summary" role="status" hidden></div>
+      <div class="decl-host" id="shared-host"></div>
+    </section>
+  </main>
+
+  <div class="drag-layer" id="drag-layer" aria-hidden="true"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="live" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

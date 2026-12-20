@@ -1,0 +1,344 @@
+{
+  "app": "stop-doing-board",
+  "v": 1,
+  "savedAt": "2026-12-22T08:30:00.000Z",
+  "meeting": {
+    "v": 1,
+    "title": "4학년 교육과정 평가회",
+    "date": "2026-12-22",
+    "people": 6,
+    "perPerson": 3,
+    "seq": 24,
+    "cards": [
+      {
+        "id": "c1",
+        "title": "프로젝트 수업 함께 짜기",
+        "hours": 40,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.627,
+        "y": 0.84,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c2",
+        "title": "학부모 상담 주간",
+        "hours": 24,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.873,
+        "y": 0.72,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c3",
+        "title": "현장체험학습",
+        "hours": 30,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.627,
+        "y": 0.6,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c4",
+        "title": "학예회",
+        "hours": 36,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.872,
+        "y": 0.837,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c5",
+        "title": "주간학습안내 작성",
+        "hours": 14,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.127,
+        "y": 0.84,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c6",
+        "title": "독서의 달 행사",
+        "hours": 8,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.373,
+        "y": 0.72,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c7",
+        "title": "학년 다모임",
+        "hours": 6,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.127,
+        "y": 0.6,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c8",
+        "title": "과학의 날 행사",
+        "hours": 10,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.372,
+        "y": 0.837,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c9",
+        "title": "교실 게시판 꾸미기",
+        "hours": 6,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.127,
+        "y": 0.4,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c10",
+        "title": "한글날 행사",
+        "hours": 4,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.373,
+        "y": 0.25,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c11",
+        "title": "학년 협의회 회의록",
+        "hours": 5,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.127,
+        "y": 0.16,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c12",
+        "title": "현장체험학습 사전 조사지",
+        "hours": 12,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.627,
+        "y": 0.4,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c13",
+        "title": "학급 특색 활동 결과 보고",
+        "hours": 9,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.873,
+        "y": 0.28,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c14",
+        "title": "공개 수업 지도안 작성",
+        "hours": 18,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.627,
+        "y": 0.16,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c15",
+        "title": "학교폭력 예방교육",
+        "hours": 8,
+        "mandatory": true,
+        "place": "lighten",
+        "x": null,
+        "y": null,
+        "how": "자료를 학년이 하나로 만들어 반마다 같은 날 씁니다.",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c16",
+        "title": "안전교육",
+        "hours": 10,
+        "mandatory": true,
+        "place": "board",
+        "x": 0.372,
+        "y": 0.582,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c17",
+        "title": "교내 그리기·글짓기 대회",
+        "hours": 15,
+        "mandatory": false,
+        "place": "stop",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "글쓰기를 좋아하는 아이들이 보여 줄 자리가 줄어요.",
+        "remedy": "국어 시간 글을 교실 앞 게시판에 돌려 붙입니다."
+      },
+      {
+        "id": "c18",
+        "title": "독서 골든벨",
+        "hours": 11,
+        "mandatory": false,
+        "place": "stop",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c19",
+        "title": "각종 실적 제출",
+        "hours": 7,
+        "mandatory": false,
+        "place": "board",
+        "x": 0.872,
+        "y": 0.16,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c20",
+        "title": "행사 사진 정리·게시",
+        "hours": 10,
+        "mandatory": false,
+        "place": "tray",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c21",
+        "title": "학년 소식지",
+        "hours": 16,
+        "mandatory": false,
+        "place": "tray",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c22",
+        "title": "학부모 만족도 설문",
+        "hours": 4,
+        "mandatory": false,
+        "place": "tray",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c23",
+        "title": "수행평가 누가 기록",
+        "hours": 22,
+        "mandatory": false,
+        "place": "tray",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      },
+      {
+        "id": "c24",
+        "title": "기초학력 진단 검사",
+        "hours": null,
+        "mandatory": false,
+        "place": "tray",
+        "x": null,
+        "y": null,
+        "how": "",
+        "worry": "",
+        "remedy": ""
+      }
+    ],
+    "votes": {
+      "stop": [
+        [
+          "c17",
+          "c18",
+          "c12"
+        ],
+        [
+          "c17",
+          "c12",
+          "c19"
+        ],
+        [
+          "c18",
+          "c17",
+          "c13"
+        ],
+        [
+          "c12",
+          "c14"
+        ],
+        [],
+        []
+      ],
+      "focus": [
+        [
+          "c1",
+          "c2"
+        ],
+        [
+          "c1",
+          "c6"
+        ],
+        [
+          "c2"
+        ],
+        [],
+        [],
+        []
+      ]
+    }
+  }
+}
