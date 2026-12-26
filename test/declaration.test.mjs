@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDeclaration, toCompact, fromCompact, declarationFileName, declarationText, isEmptyDeclaration, HEADINGS } from '../js/declaration.js';
+import { buildDeclaration, toCompact, fromCompact, declarationFileName, declarationText, isEmptyDeclaration, moveRank, clearRank, ranked, HEADINGS } from '../js/declaration.js';
 import { castVote } from '../js/votes.js';
 import { moveCard, setNote } from '../js/board.js';
 import { meetingWith } from './helpers.mjs';
@@ -119,7 +119,7 @@ test('fromCompact: 어긋난 꼴은 null', () => {
     null, [], 'x', { ...good, v: 2 }, { ...good, n: 0 }, { ...good, n: 31 }, { ...good, t: 3 },
     { ...good, s: 'x' }, { ...good, s: [['', 1, 0, '', '']] }, { ...good, s: [['a', -1, 0, '', '']] },
     { ...good, s: [['a', 1, 0, '']] }, { ...good, s: [['a', 1, 1.5, '', '']] }, { ...good, f: [['a', 'x', 1]] },
-    { ...good, l: [['a', 1, 2, '']] }, { ...good, d: '20261220' }, { ...good, s: Array(61).fill(['a', 1, 0, '', '']) },
+    { ...good, l: [['a', 1, 2, '']] }, { ...good, d: '20261220' }, { ...good, s: Array(121).fill(['a', 1, 0, '', '']) },
     { ...good, s: [['a'.repeat(41), 1, 0, '', '']] }, { v: 1, t: '', d: '', n: 6, s: [], f: [], l: [] },
   ];
   for (const b of bad) assert.equal(fromCompact(b), null, JSON.stringify(b)?.slice(0, 80));
@@ -133,4 +133,32 @@ test('파일 이름·글로 옮기기에 어림 표시', () => {
   assert.ok(txt.includes(`[${HEADINGS.stops}]`) && txt.includes('1. 학년 소식지 (20시간, 어림)'));
   assert.ok(txt.includes('어림값'));
   assert.ok(txt.includes('학교폭력 예방교육 (의무): 외부 강사 자료'));
+});
+
+test('순서 바꾸기: 동점을 사람이 정하고, 선언문·링크 꼴에 그대로 실린다', () => {
+  const titles = ['a', 'b', 'c', 'd', 'e', 'f'];
+  let { m, ids } = meetingWith(titles.map((title, i) => ({ title, hours: 10 - i, at: [0.8, 0.2] })));
+  titles.forEach((t, i) => { m = castVote(m, i, 'focus', ids[t]).meeting; });
+  assert.deepEqual(buildDeclaration(m).focusTie, titles, '셋째 자리 동점');
+  const f = moveRank(m, 'focus', ids[buildDeclaration(m).moreFocus[0].title], -1);
+  assert.deepEqual(buildDeclaration(f).focusTie, [], '사람이 정했으면 다시 묻지 않는다');
+  assert.equal(buildDeclaration(f).focus[2].title, buildDeclaration(m).moreFocus[0].title);
+  for (const t of titles) m = moveCard(m, ids[t], { place: 'stop' }).meeting;
+  assert.deepEqual(buildDeclaration(m).stopTie, titles);
+  const n = moveRank(m, 'stop', ids.f, -1);
+  const d = buildDeclaration(n);
+  assert.deepEqual([d.stops.map((x) => x.title).join(''), d.moreStops[0].title, d.stopTie.length], ['abcdf', 'e', 0]);
+  assert.deepEqual(toCompact(d).s.map((r) => r[0]).join(''), 'abcdfe');
+  assert.deepEqual(Object.keys(toCompact(d)).sort(), ['d', 'f', 'l', 'n', 's', 't', 'v'], '링크 꼴은 그대로');
+  assert.equal(moveRank(n, 'stop', ids.a, -1), n, '맨 위에서는 그대로');
+  // 뒤에 통에 들어온 카드는 정해 둔 순서 아래에 붙는다
+  const back = moveCard(moveCard(n, ids.a, { place: 'tray' }).meeting, ids.a, { place: 'stop' }).meeting;
+  assert.equal(ranked(back, 'stop')[0].title, 'a');
+  assert.equal('order' in clearRank(n, 'stop'), false);
+});
+
+test('카드 수 한도만큼 그만둬도 링크 꼴이 열린다', () => {
+  const good = toCompact(buildDeclaration(sample().m));
+  const d = fromCompact({ ...good, s: Array.from({ length: 120 }, (_, i) => [`일${i}`, 1, 0, '', '']) });
+  assert.equal(d.moreStops.length, 115);
 });

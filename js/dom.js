@@ -33,3 +33,16 @@ export function setValue(input, v) {
   const s = v == null ? '' : String(v);
   if (document.activeElement !== input && input.value !== s) input.value = s;
 }
+
+/** 글을 치는 칸인가(단축키를 가로채지 않으려고) */
+export function typing(el) {
+  if (!el || !el.tagName) return false;
+  return el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !['file', 'button', 'checkbox', 'radio'].includes(el.type));
+}
+
+/** 위·아래 세모 그림(글꼴에 기대지 않는다) */
+export function arrowIcon(up) {
+  const s = document.createElement('span');
+  s.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="${up ? 'M8 3.5 14 12H2Z' : 'M8 12.5 2 4h12Z'}"/></svg>`;
+  return s.firstChild;
+}

@@ -5,12 +5,15 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { HEADINGS } from '../js/declaration.js';
 
 const root = new URL('../', import.meta.url);
+// 푸터의 소개 링크(누를 때만 열린다)와 공유 미리보기 주소 말고는 바깥 주소를 두지 않는다
+const ABOUT = ['https://tigerjk9.github.io/', 'https://tigerjk9.github.io/about/'];
+const HOME = 'https://stop-doing-board.vercel.app/';
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 const jsFiles = readdirSync(new URL('js/', root)).map((x) => `js/${x}`);
 
 test('index.html: 모든 src·href가 상대 경로이고 실제로 있다', () => {
   const html = read('index.html');
-  const refs = [...html.matchAll(/\s(?:src|href)="([^"#]+)"/g)].map((m) => m[1]).filter((r) => r !== './');
+  const refs = [...html.matchAll(/\s(?:src|href)="([^"#]+)"/g)].map((m) => m[1]).filter((r) => r !== './' && !ABOUT.includes(r));
   assert.ok(refs.length >= 5);
   for (const r of refs) {
     assert.ok(!/^(?:\/|https?:)/.test(r), `상대 경로가 아님: ${r}`);
@@ -37,7 +40,8 @@ test('manifest: 상대 start_url·scope, 아이콘 파일이 있다', () => {
 
 test('앱 코드에 외부 주소가 없다(CDN·글꼴·분석 없음)', () => {
   for (const f of ['index.html', 'style.css', 'sw.js', ...jsFiles]) {
-    assert.ok(!/https?:\/\/(?!www\.w3\.org)/.test(read(f)), `${f}에 외부 주소`);
+    const urls = [...read(f).matchAll(/https?:\/\/(?!www\.w3\.org)[^"'\s]*/g)].map((m) => m[0]);
+    assert.deepEqual(urls.filter((u) => f !== 'index.html' || (!ABOUT.includes(u) && !u.startsWith(HOME))), [], `${f}에 외부 주소`);
     assert.ok(!/@import|fonts\.googleapis|fonts\.gstatic/.test(read(f)), `${f}에 외부 글꼴`);
   }
 });
@@ -87,4 +91,23 @@ test('사람 이름·담당자 칸이 없다', () => {
   const html = read('index.html');
   assert.ok(!/담당자|작성자|선생님 이름|이름을 적/.test(html));
   for (const f of jsFiles) assert.ok(!/(owner|assignee|담당자)\s*:/.test(read(f)), f);
+});
+
+test('공유 미리보기(OG): 절대 주소, 1200×630 그림', () => {
+  const html = read('index.html');
+  const og = (k) => new RegExp(`(?:property|name)="${k}" content="([^"]+)"`).exec(html)?.[1];
+  assert.equal(og('og:url'), HOME);
+  assert.equal(og('og:image'), `${HOME}icons/og.png`);
+  for (const k of ['og:title', 'og:description', 'og:type', 'og:image:alt', 'og:locale', 'twitter:card']) assert.ok(og(k), k);
+  const png = readFileSync(new URL('icons/og.png', root));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+});
+
+test('푸터에 글꼴·라이선스 표시가 없고, 글꼴 전문은 파일로 있다', () => {
+  assert.ok(!/SUITE\b(?!-Variable)|Gaegu|OFL|개구쟁이/.test(read('index.html')));
+  for (const f of ['fonts/OFL-SUITE.txt', 'fonts/OFL-Gaegu.txt', 'fonts/SUITE-Variable.woff2']) assert.ok(existsSync(new URL(f, root)), f);
+});
+
+test('style.css: hover 규칙은 모두 @media (hover: hover) 안에', () => {
+  for (const line of read('style.css').split('\n')) if (line.includes(':hover')) assert.match(line, /^@media \(hover: hover\)/, line);
 });

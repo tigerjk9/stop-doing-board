@@ -5,7 +5,7 @@ import { hoursLabel, aboutHours, koDate } from './format.js';
 
 const W = 1240;
 const PAD = 88;
-const BODY = '"Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "WenQuanYi Zen Hei", sans-serif';
+const BODY = '"SUITE", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "WenQuanYi Zen Hei", sans-serif';
 const HAND = `"SDB Hand", ${BODY}`;
 const C = { ink: '#2b241b', ink2: '#463c30', muted: '#5a4f41', red: '#d27466', blue: '#d5e0ea', stop: '#a83c14', focus: '#2c6436', lock: '#31465f', orange: '#8e3d08', paper: '#fffcf3' };
 
@@ -47,7 +47,9 @@ export function layoutDeclaration(g, d) {
   y += 70;
   text(HEADINGS.title, PAD, y, `700 84px ${HAND}`, C.ink);
   const meta = [d.title, koDate(d.date), `모인 사람 ${d.people}명`].filter(Boolean).join(' · ');
-  for (const [i, l] of wrap(g, meta, `600 26px ${BODY}`, inner * 0.5).entries()) text(l, W - PAD, y - 46 + i * 34, `600 26px ${BODY}`, C.ink2, 'right');
+  const metaLines = wrap(g, meta, `600 26px ${BODY}`, inner * 0.5);
+  for (const [i, l] of metaLines.entries()) text(l, W - PAD, y - 46 + i * 34, `600 26px ${BODY}`, C.ink2, 'right');
+  y += Math.max(0, metaLines.length - 2) * 34;
   y += 24;
   line(PAD, y, W - PAD, C.red, 3);
 
@@ -79,8 +81,8 @@ export function layoutDeclaration(g, d) {
   if (allStops.length) {
     heading(HEADINGS.worries, C.ink);
     for (const s of allStops) {
-      y += 50;
-      text(s.title, PAD, y, `800 30px ${BODY}`, C.ink);
+      y += 10;
+      block(s.title, PAD, `800 30px ${BODY}`, C.ink, inner, 40);
       y += 4;
       for (const [label, val] of [['걱정', s.worry], ['대책', s.remedy]]) {
         const lines = wrap(g, val || '적지 않음', `500 26px ${BODY}`, inner - 90);
@@ -96,8 +98,8 @@ export function layoutDeclaration(g, d) {
   if (d.lighten.length) {
     heading(HEADINGS.lighten, C.lock);
     for (const l of d.lighten) {
-      y += 46;
-      text(`${l.title}${l.mandatory ? ' (의무)' : ''}`, PAD, y, `800 28px ${BODY}`, C.ink);
+      y += 8;
+      block(`${l.title}${l.mandatory ? ' (의무)' : ''}`, PAD, `800 28px ${BODY}`, C.ink, inner, 38);
       if (l.how) block(l.how, PAD + 24, `500 25px ${BODY}`, C.ink2, inner - 24, 36);
     }
   }
@@ -117,7 +119,7 @@ export function layoutDeclaration(g, d) {
 
 export async function declarationPNG(d) {
   try {
-    if (document.fonts?.load) await Promise.race([document.fonts.load(`700 50px "SDB Hand"`), new Promise((r) => setTimeout(r, 1500))]);
+    if (document.fonts?.load) await Promise.race([Promise.all([document.fonts.load('700 50px "SDB Hand"'), document.fonts.load('800 32px "SUITE"')]), new Promise((r) => setTimeout(r, 1500))]);
   } catch { /* 글꼴이 없어도 기본 글꼴로 그린다 */ }
   const probe = document.createElement('canvas').getContext('2d');
   const { ops, height } = layoutDeclaration(probe, d);

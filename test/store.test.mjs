@@ -5,7 +5,8 @@ import {
   loadReview, saveReview, storageWorks, KEY, SETTINGS_KEY, REVIEW_PREFIX, VERSION,
 } from '../js/store.js';
 import { castVote, tally } from '../js/votes.js';
-import { findCard } from '../js/board.js';
+import { findCard, removeCard } from '../js/board.js';
+import { moveRank } from '../js/declaration.js';
 import { meetingWith, memStorage } from './helpers.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -152,4 +153,13 @@ test('시험용 견본 회의 파일도 통과한다', () => {
   const r = importMeeting(text);
   assert.equal(r.ok, true, r.error);
   assert.ok(r.meeting.cards.length >= 20);
+});
+
+test('손으로 바꾼 순서: 왕복하고, 없는 카드는 버리고, 옛 판에는 칸이 없다', () => {
+  let { m, ids } = meetingWith([{ title: 'a', place: 'stop' }, { title: 'b', place: 'stop' }]);
+  assert.equal('order' in importMeeting(exportMeeting(m)).meeting, false);
+  m = moveRank(m, 'stop', ids.b, -1);
+  assert.deepEqual(importMeeting(exportMeeting(m)).meeting, m);
+  assert.deepEqual(removeCard(m, ids.a).order.stop, [ids.b]);
+  assert.deepEqual(normalizeMeeting({ ...m, order: { stop: ['zz', ids.a, ids.a, 3], focus: 'x' } }).order, { stop: [ids.a], focus: [] });
 });
