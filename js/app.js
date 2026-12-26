@@ -31,10 +31,8 @@ const ctx = {
 
 /**
  * 회의 바꾸기. label: 되돌리기에 쓸 이름, group: 이어 치는 글을 묶는 이름.
- * auto: 화면에 맞춘 자동 정리. 기록에 쌓지 않고 저장도 다음 고침 때 함께 한다(두 탭이 서로 정리를 주고받지 않게).
  */
-function commit(next, { render = true, label = '고친 것', group = null, auto = false } = {}) {
-  if (auto) { ctx.meeting = next; return; }
+function commit(next, { render = true, label = '고친 것', group = null } = {}) {
   if (next === ctx.meeting) return;
   hist.push(ctx.meeting, { label, step: ctx.step, group });
   if ($('toast').querySelector('button')) hideToast();
@@ -72,6 +70,7 @@ function undo() {
   ctx.meeting = meeting;
   save();
   board.restored(before, meeting);
+  decl.markStale();
   if (step && step !== ctx.step) go(step, { focus: true });
   else { VIEWS[ctx.step].render(); if (inToast) $('btn-undo').focus({ preventScroll: true }); }
   toast(`되돌렸어요: ${label}`);

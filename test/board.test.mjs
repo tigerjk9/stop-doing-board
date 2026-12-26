@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   quadrantOf, clamp01, emptyMeeting, addCard, removeCard, renameCard, setHours, setMandatory, moveCard,
   moveToQuadrant, nudge, jump, totals, hourglassLevels, spotInQuadrant, findCard, whereLabel, setNote, MAX_CARDS,
-  findSpot, placeOnBoard, quadrantBounds, quadrantScales, quadrantCapacity, arrangeQuadrant, tidyBoard, hasHidden, drawnSpot, SCALES, FOOTPRINT,
+  findSpot, placeOnBoard, quadrantBounds, quadrantScales, quadrantCapacity, arrangeQuadrant, onlyMoved, tidyBoard, hasHidden, drawnSpot, SCALES, FOOTPRINT,
 } from '../js/board.js';
 import { castVote, tally } from '../js/votes.js';
 import { meetingWith } from './helpers.mjs';
@@ -328,4 +328,15 @@ test('arrangeQuadrant: 이름이 한 줄인 카드는 더 촘촘히 쌓고, 세�
   assert.deepEqual(Object.values(wide.spots).map((p) => p.x), [0.72, 0.75, 0.78]);
   const at = drawnSpot({ id: 'z', x: 0.5, y: 0.49 }, 'br', F);
   assert.ok(at.x - F.w / 2 >= 0.5 && at.y + F.h / 2 <= 0.5, '그릴 때는 가운데 선에 걸치지 않는다');
+});
+
+test('onlyMoved: 꽉 찬 칸에 놓아 다른 카드를 늘어놓아도, 회의에는 옮긴 카드의 자리만 남는다', () => {
+  const specs = Array.from({ length: 24 }, (_, i) => ({ title: `일${i}`, at: [0.62 + (i % 2) * 0.25, 0.1 + i * 0.015] }));
+  const { m, ids } = meetingWith([...specs, { title: '새 일' }]);
+  const id = ids['새 일'];
+  const next = placeOnBoard(m, id, 0.8, 0.2).meeting;
+  assert.ok(next.cards.some((c, i) => c.id !== id && c.y !== m.cards[i].y));
+  const kept = onlyMoved(m, next, id);
+  assert.deepEqual(kept.cards.filter((c) => c.id !== id), m.cards.filter((c) => c.id !== id));
+  assert.deepEqual(findCard(kept, id), findCard(next, id));
 });

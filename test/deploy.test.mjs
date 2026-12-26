@@ -26,6 +26,8 @@ test('sw.js: 앱 껍데기에 js 파일이 모두 있고, 경로는 ./로 시작
   const shell = [...sw.matchAll(/'(\.\/[^']*)'/g)].map((m) => m[1]);
   for (const f of jsFiles) assert.ok(shell.includes(`./${f}`), `sw.js에 빠짐: ${f}`);
   for (const p of shell) if (p !== './') assert.ok(existsSync(new URL(p, root)), `없는 파일: ${p}`);
+  // 화면(HTML)도 담아 둔 것부터 열어야 새 HTML과 옛 JS가 섞이지 않는다
+  assert.ok(!/c\.put\('\.\/index\.html'/.test(sw) && read('index.html').includes("addEventListener('controllerchange'"));
   assert.match(sw, /const VERSION = 'sdb-\d{4}-\d{2}-\d{2}-\d+'/);
 });
 

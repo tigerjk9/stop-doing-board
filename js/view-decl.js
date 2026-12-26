@@ -160,9 +160,15 @@ function reorder(kind, x, dir) {
   ctx.announce(`${x.title}: ${ranked(next, kind).findIndex((c) => c.id === x.id) + 1}번째로 옮겼어요.`);
 }
 
-/** 링크를 만든 뒤 내용을 고치면 옛 링크 상자를 치우고 다시 복사하라고 알린다 */
-export function markStale() {
-  document.querySelector('.share-box')?.replaceWith(h('p', { class: 'note share-stale' }, "선언문을 고쳤어요. 아까 복사한 링크에는 고치기 전 내용이 담겨 있으니 '링크 복사'를 다시 눌러 주세요."));
+/** 만든 링크: 담은 내용과 화면 상자. 다시 그려도(순서 바꾸기, 단계 오가기) 남는다 */
+let link = null;
+const STALE = h('p', { class: 'note share-stale' }, "선언문을 고쳤어요. 아까 복사한 링크에는 고치기 전 내용이 담겨 있으니 '링크 복사'를 다시 눌러 주세요.");
+
+/** 링크를 만든 뒤 내용이 달라졌으면 옛 링크 상자를 치우고 다시 복사하라고 알린다. 되돌려 같아지면 상자가 돌아온다 */
+export function markStale(d = link && buildDeclaration(ctx.meeting)) {
+  const want = !link || isEmptyDeclaration(d) ? null : JSON.stringify(toCompact(d)) === link.text ? link.box : STALE;
+  for (const el of [link?.box, STALE]) if (el && el !== want) el.remove();
+  if (want && !want.isConnected) $('decl-notes').append(want);
 }
 
 export function render() {
@@ -181,6 +187,7 @@ export function render() {
       type: 'button', class: 'note-btn', onclick: () => { ctx.commit(clearRank(ctx.meeting, kind), { label: `${name} 순서 되돌리기` }); $('decl-notes').focus(); },
     }, '스티커 많은 순으로')));
   }
+  markStale(d);
   const host = $('decl-host');
   const active = document.activeElement;
   const keep = active && active.tagName === 'TEXTAREA' && host.contains(active) ? active.id : null;
@@ -238,14 +245,15 @@ async function share() {
     copied = true;
   } catch { /* 아래에서 칸에 보여 준다 */ }
   const notes = $('decl-notes');
-  notes.querySelector('.share-box, .share-stale')?.remove();
+  link?.box.remove();
   const input = h('input', { type: 'text', readonly: true, value: url, 'aria-label': '선언문 링크', class: 'share-input' });
   const box = h('div', { class: 'note share-box' },
     h('p', { style: 'margin:0 0 6px' }, copied ? '링크를 복사했어요. 받는 사람은 읽기만 할 수 있고, 다음 해 3월에 같은 링크로 돌아볼 수 있어요.' : '이 링크를 복사해 보내세요.'),
     input,
     url.length > 6000 ? h('p', { style: 'margin:6px 0 0' }, `링크가 길어요(${url.length}자). 메신저에 따라 잘릴 수 있으니 선언문 파일도 함께 보내 주세요.`) : null);
-  notes.append(box);
+  link = { text: JSON.stringify(toCompact(d)), box };
   input.style.width = '100%';
+  markStale();
   if (!copied) { input.focus(); input.select(); }
   ctx.toast(copied ? '링크를 복사했어요.' : '링크를 아래 칸에서 복사해 주세요.');
 }

@@ -479,7 +479,8 @@ main { max-width: 1680px; margin: 0 auto; padding: 4px 24px 48px; outline: none;
 .ds-return strong { font-size: 2.6rem; line-height: 1; color: var(--orange-deep); }
 .ds-fine { margin: 0; font-size: 0.82rem; color: var(--muted); }
 .print-only { display: none; }
-.cp-head .tool { white-space: nowrap; }
+.cp-head .tool { white-space: nowrap; min-width: 44px; }
+.share-input { min-height: 44px; }
 
 /* 3월 돌아보기 */
 .rv { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

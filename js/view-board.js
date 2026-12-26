@@ -1,6 +1,6 @@
 // 덜 하기 회의 — 2단계 판: 카드를 끌어 놓기(Pointer Events), 키보드로 옮기기, 칸마다 시간 합, 스티커 투표, 모래시계.
 import { $, h, lockIcon, typing } from './dom.js';
-import { QUADRANT_INFO, quadrantOf, moveCard, moveToQuadrant, placeOnBoard, nudge, jump, totals, hourglassLevels, findCard, whereLabel, quadrantScales, drawnSpot, tidyBoard, hasHidden, FOOTPRINT } from './board.js';
+import { QUADRANT_INFO, quadrantOf, moveCard, moveToQuadrant, placeOnBoard, nudge, jump, totals, hourglassLevels, findCard, whereLabel, quadrantScales, drawnSpot, tidyBoard, hasHidden, onlyMoved, FOOTPRINT } from './board.js';
 import { castVote, tally, remaining, hasVoted, KIND_NAME, moveTopStops } from './votes.js';
 import { hoursLabel, aboutHours } from './format.js';
 import { Hourglass } from './hourglass.js';
@@ -21,8 +21,12 @@ let dealWanted = null;
 let skipped = [];
 let dealFirst = null;
 const narrow = window.matchMedia('(max-width: 1180px)');
-// 판을 다시 늘어놓을지: 판 크기가 지난번과 다르거나, 회의가 통째로 바뀌었을 때
-let laidOut = '';
+// 이름이 가려져 다시 늘어놓은 자리. 그릴 때만 쓴다: 회의에는 사람이 놓은 자리만 남아 화면 크기가 저장·동점·되돌리기를 바꾸지 않는다.
+// id → {x, y, sx, sy}. 사람이 놓은 자리(sx, sy)가 달라지면 그 카드의 것은 쓰지 않는다
+const drawn = new Map();
+let laidOut = ''; // 늘어놓은 판 크기. 달라지면 사람이 놓은 자리에서 새로 셈한다
+let recheck = false;
+let lastDeal = { q: null, at: 0 };
 const crowdedTold = new Set();
 const Q_KEYS = { 1: 'tl', 2: 'tr', 3: 'bl', 4: 'br' };
 
@@ -129,6 +133,7 @@ export function init(c) {
     const b = e.target.closest('[data-q]');
     if (b && !e.target.closest('.card')) dealTo(b.dataset.q);
   });
+  $('deal').addEventListener('keydown', (e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });
   $('deal-skip').addEventListener('click', skip);
   const setDeal = (on) => {
     dealWanted = on;
@@ -153,6 +158,23 @@ export function init(c) {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => { if (!$('view-board').hidden) render(); });
   });
+}
+
+/** 화면에 보이는 자리로 본 회의. 끌어 놓기와 화살표는 이 자리에서 셈한다 */
+function shown() {
+  return { ...ctx.meeting, cards: ctx.meeting.cards.map((c) => {
+    const d = c.place === 'board' && drawn.get(c.id);
+    return d && d.sx === c.x && d.sy === c.y ? { ...c, x: d.x, y: d.y } : c;
+  }) };
+}
+
+/** 다시 늘어놓은 자리 적어 두기(moved: 사람이 옮긴 카드는 회의에 남으므로 뺀다) */
+function keepDrawn(next, moved = null) {
+  for (const c of next.cards) {
+    const o = findCard(ctx.meeting, c.id);
+    if (c.id === moved || c.place !== 'board' || (c.x === o.x && c.y === o.y)) drawn.delete(c.id);
+    else drawn.set(c.id, { x: c.x, y: c.y, sx: o.x, sy: o.y });
+  }
 }
 
 /** 단계에 들어올 때: 모래시계 크기 맞추기, 새 카드가 쏟아지는 움직임 */
@@ -187,7 +209,9 @@ export function reset() {
 /** 되돌리거나 다른 탭의 회의를 읽은 뒤: 놓을 카드로 돌아온 카드를 다시 맨 앞에 내고, 판을 다시 살핀다 */
 export function restored(before, after) {
   if (drag) endDrag(false);
-  laidOut = '';
+  if (!before) laidOut = '';
+  recheck = true;
+  lastDeal.q = null;
   const inTray = (m) => m.cards.filter((c) => c.place === 'tray').map((c) => c.id);
   const old = before ? inTray(before) : null;
   dealFirst = (old && inTray(after).find((id) => !old.includes(id) && findCard(before, id))) || null;
@@ -213,6 +237,10 @@ function dealing(m = ctx.meeting) {
 function dealTo(q) {
   const [card] = dealQueue();
   if (!card || !dealing()) return;
+  // 같은 칸을 더블클릭하면 다음 카드까지 놓이지 않게, 0.3초 안에 이어진 누름은 넘긴다
+  const again = q === lastDeal.q && performance.now() - lastDeal.at < 300;
+  lastDeal = { q, at: performance.now() };
+  if (again) return;
   selected = null;
   dealFirst = null;
   skipped = skipped.filter((id) => id !== card.id);
@@ -235,7 +263,7 @@ function skip() {
 function onDigit(e) {
   const n = /^(?:Digit|Numpad)([0-4])$/.exec(e.code || '')?.[1] ?? (/^[0-4]$/.test(e.key) ? e.key : null);
   if (n == null || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-  if ($('view-board').hidden || voteMode || typing(e.target) || e.target.closest?.('.menu')) return;
+  if ($('view-board').hidden || voteMode || typing(e.target) || $('file-menu').open) return;
   if (selected && !(dealing() && selected === dealQueue()[0].id)) { if (Q_KEYS[n]) applyMove(selected, { q: Q_KEYS[n] }); return; }
   if (!dealing()) return;
   if (n === '0') skip(); else dealTo(Q_KEYS[n]);
@@ -309,7 +337,7 @@ function place(container, list) {
 
 /**
  * 판 위 카드 자리 잡기. 판 크기가 바뀌었으면(놓을 카드 칸이 접히거나 창 크기가 바뀜) 이름이 가려진 칸만 다시 늘어놓는다.
- * 카드가 속한 칸은 그대로이고, 되돌리기 기록에도 쌓지 않는다.
+ * 카드가 속한 칸은 그대로이고, 회의(저장·되돌리기)에는 넣지 않는다.
  */
 function layout() {
   const board = $('board');
@@ -318,11 +346,13 @@ function layout() {
   const size = `${board.clientWidth}x${board.clientHeight}`;
   if (size !== laidOut) {
     laidOut = size;
-    const tidy = tidyBoard(ctx.meeting, fp);
-    if (tidy !== ctx.meeting) ctx.commit(tidy, { auto: true });
+    drawn.clear();
+    recheck = true;
   }
-  const scales = quadrantScales(ctx.meeting, fp);
-  for (const card of ctx.meeting.cards) {
+  if (recheck) { recheck = false; keepDrawn(tidyBoard(shown(), fp)); }
+  const now = shown();
+  const scales = quadrantScales(now, fp);
+  for (const card of now.cards) {
     if (card.place !== 'board') continue;
     const el = els.get(card.id);
     const q = quadrantOf(card.x, card.y);
@@ -459,14 +489,16 @@ function applyMove(id, target, dealt = false) {
   const before = findCard(m, id);
   if (!before) return;
   const fp = target.q || target.place === 'board' ? measureFootprint() : null;
-  const r = target.q ? moveToQuadrant(m, id, target.q, fp)
-    : target.place === 'board' ? placeOnBoard(m, id, target.x, target.y, fp)
-      : moveCard(m, id, target);
+  const seen = shown();
+  const r = target.q ? moveToQuadrant(seen, id, target.q, fp)
+    : target.place === 'board' ? placeOnBoard(seen, id, target.x, target.y, fp)
+      : moveCard(seen, id, target);
   if (r.result === 'missing') return;
+  if (r.meeting !== seen) { keepDrawn(r.meeting, id); r.meeting = onlyMoved(m, r.meeting, id); } else r.meeting = m;
   const after = findCard(r.meeting, id);
   const lost = target.place === 'tray' ? ['stop', 'focus'].reduce((n, k) => n + m.votes[k].flat().filter((x) => x === id).length, 0) : 0;
   const wasBr = before.place === 'board' && quadrantOf(before.x, before.y) === 'br';
-  if (r.fit === 'crowded') laidOut = ''; // 카드마다 잰 크기로 한 번 더 늘어놓아 본다
+  if (r.fit === 'crowded') recheck = true; // 카드마다 잰 크기로 한 번 더 늘어놓아 본다
   ctx.commit(r.meeting, { label: `${after.title} 카드 옮기기` });
   if (lost) ctx.toast(`${after.title} 카드를 놓을 카드로 되돌리며 스티커 ${lost}장을 뗐어요.`, '', { undo: true });
   if (r.result === 'locked-redirect') {
@@ -482,7 +514,7 @@ function applyMove(id, target, dealt = false) {
   const el = els.get(id);
   if (el && !ctx.reduced) { el.classList.remove('settle'); void el.offsetWidth; el.classList.add('settle'); }
   const inQ = after.place === 'board' && quadrantOf(after.x, after.y);
-  const crowded = inQ && r.fit !== 'free' && hasHidden(ctx.meeting, inQ, measureFootprint());
+  const crowded = inQ && r.fit !== 'free' && hasHidden(shown(), inQ, measureFootprint());
   const how = crowded ? ' 칸에 카드가 아주 많아 이름이 겹칠 수 있어요.'
     : r.fit === 'stacked' || r.fit === 'crowded' ? ' 칸이 차서 이 칸 카드를 줄 맞춰 쌓았어요.'
       : r.nudged ? ' 다른 카드와 겹치지 않게 옆으로 비켜 놓았어요.' : '';
@@ -545,12 +577,16 @@ function onKey(e) {
   }
   const [dx, dy, dir] = ARROWS[e.key];
   const fp = measureFootprint();
-  const r = e.shiftKey ? jump(ctx.meeting, id, dir, fp) : nudge(ctx.meeting, id, dx, dy, fp);
+  const seen = shown();
+  // 붐비는 칸은 카드를 작게 그리므로, 조금씩 옮길 때도 보이는 크기로 칸 끝을 잰다
+  const s = quadrantScales(seen, fp)[quadrantOf(card.x, card.y)];
+  const r = e.shiftKey ? jump(seen, id, dir, fp) : nudge(seen, id, dx, dy, { ...fp, w: fp.w * s, h: (fp.dims?.[id]?.h ?? fp.h) * s });
   if (r.result !== 'ok') { ctx.announce('판 끝이에요.'); return; }
   const qBefore = quadrantOf(card.x, card.y);
   const after = findCard(r.meeting, id);
   const qAfter = quadrantOf(after.x, after.y);
-  ctx.commit(r.meeting, { label: `${after.title} 카드 옮기기`, group: `nudge-${id}` });
+  keepDrawn(r.meeting, id);
+  ctx.commit(onlyMoved(ctx.meeting, r.meeting, id), { label: `${after.title} 카드 옮기기`, group: e.shiftKey ? null : `nudge-${id}` });
   if (qAfter !== qBefore) {
     playPaper();
     if (qAfter === 'br') pulseWarm();

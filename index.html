@@ -4,6 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>덜 하기 회의</title>
+  <script>
+    // 새 판이 나온 뒤 첫 열기: 새 HTML에 옛 워커가 담아 둔 옛 JS가 섞인다. 새 워커가 자리를 잡으면 한 번 다시 읽는다.
+    // 옛 JS에 기대지 않게 여기 따로 둔다. 주소(#d=…)는 그대로이고, 첫 방문(워커 없음)에는 아무것도 하지 않는다.
+    (function () {
+      var sw = navigator.serviceWorker;
+      var first = sw && sw.controller;
+      if (!first) return;
+      var KEY = 'sdb-reloaded';
+      function busy() { // 아직 저장되지 않은 글이나 파일로 연 선언문이 있으면 기다린다
+        var el = document.activeElement;
+        var draft = ['custom-title', 'custom-hours'].map(function (id) { return document.getElementById(id); });
+        return draft.some(function (x) { return x && x.value; })
+          || (document.body.classList.contains('shared-mode') && location.hash.length < 2)
+          || (!!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.readOnly && draft.indexOf(el) < 0);
+      }
+      function swap() {
+        if (busy()) { setTimeout(swap, 400); return; }
+        try { // 어떤 까닭으로든 되풀이해 읽지 않게
+          if (Date.now() - Number(sessionStorage.getItem(KEY)) < 10000) return;
+          sessionStorage.setItem(KEY, String(Date.now()));
+        } catch (e) { return; }
+        location.reload();
+      }
+      sw.addEventListener('controllerchange', swap, { once: true });
+      // 열 때 새 판이 없었다면 이 화면은 온전하다. 회의 도중 다른 탭이 새 판을 받아도 다시 읽지 않는다
+      sw.getRegistration().then(function (r) { return r && r.update().then(function () { return r; }); }).then(function (r) {
+        if (r && !r.installing && !r.waiting && r.active === first) sw.removeEventListener('controllerchange', swap);
+      }).catch(function () { /* 인터넷이 끊겼으면 다음에 */ });
+    }());
+  </script>
   <meta name="description" content="학년 교육과정 평가회에서 올해 한 일을 배움과 품 판 위에 함께 놓고, 내년에 하지 않을 다섯과 집중할 셋을 한 장 선언문으로 뽑습니다.">
   <meta name="theme-color" content="#e7d7b6">
   <meta property="og:type" content="website">

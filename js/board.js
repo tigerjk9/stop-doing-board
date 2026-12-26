@@ -266,14 +266,19 @@ export function hasHidden(m, q, fp) {
 }
 
 /**
- * 판 크기가 바뀐 뒤: 가장 작게 그려도 이름 줄이 가려지는 칸만 다시 늘어놓는다. 카드가 속한 칸은 바꾸지 않는다.
- * 고칠 것이 없으면 받은 회의를 그대로 돌려준다.
+ * 가장 작게 그려도 이름 줄이 가려지는 칸만 다시 늘어놓은 모양. 카드가 속한 칸은 바꾸지 않는다.
+ * 그리는 데만 쓰고 회의에는 넣지 않는다. 고칠 것이 없으면 받은 회의를 그대로 돌려준다.
  */
 export function tidyBoard(m, fp) {
   const spots = {};
   for (const q of QUADRANTS) if (hasHidden(m, q, fp)) Object.assign(spots, arrangeQuadrant(cardsIn(m, q), q, fp).spots);
   if (!Object.keys(spots).length) return m;
   return { ...m, cards: m.cards.map((c) => (spots[c.id] ? { ...c, ...spots[c.id] } : c)) };
+}
+
+/** 화면에 보이는 자리로 셈한 결과(next)에서 옮긴 카드만 받고, 나머지는 사람이 놓은 자리(m) 그대로 둔다 */
+export function onlyMoved(m, next, id) {
+  return { ...next, cards: next.cards.map((c) => (c.id === id ? c : findCard(m, c.id))) };
 }
 
 /** 두 카드가 겹치나(카드 전체) */
