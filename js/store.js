@@ -31,6 +31,7 @@ export function normalizeMeeting(raw, today = todayISO()) {
   if (raw.cards.length > MAX_CARDS) fail(`카드가 너무 많아요(${MAX_CARDS}장까지).`);
 
   const base = emptyMeeting(/^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : today);
+  if (typeof raw.mid === 'string' && /^[a-z0-9]{1,16}$/.test(raw.mid)) base.mid = raw.mid; else delete base.mid;
   base.title = cleanText(raw.title, 80);
   const ids = new Set();
   const cards = [];

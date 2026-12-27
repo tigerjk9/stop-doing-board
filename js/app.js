@@ -2,7 +2,7 @@
 import { $, h, typing } from './dom.js';
 import { loadMeeting, saveMeeting, loadSettings, saveSettings, exportMeeting, importMeeting, storageWorks, APP, KEY } from './store.js';
 import { createHistory } from './history.js';
-import { emptyMeeting } from './board.js';
+import { emptyMeeting, newMid } from './board.js';
 import { todayISO } from './format.js';
 import { readDeclarationHash, unpackDeclaration, canCompress } from './codec.js';
 import { fromCompact } from './declaration.js';
@@ -31,11 +31,10 @@ const ctx = {
 
 /**
  * 회의 바꾸기. label: 되돌리기에 쓸 이름, group: 이어 치는 글을 묶는 이름.
- * other: 다른 회의로 바꾼다(새 회의, 불러오기). 앞 회의의 링크는 거두고, 되돌리면 함께 돌아온다.
  */
-function commit(next, { render = true, label = '고친 것', group = null, other = false } = {}) {
+function commit(next, { render = true, label = '고친 것', group = null } = {}) {
   if (next === ctx.meeting) return;
-  hist.push(ctx.meeting, { label, step: ctx.step, group, link: other ? decl.swapLink(null) : null });
+  hist.push(ctx.meeting, { label, step: ctx.step, group });
   if ($('toast').querySelector('button')) hideToast();
   ctx.meeting = next;
   save();
@@ -66,12 +65,11 @@ function undo() {
   // 칸에 치던 글이 있으면 먼저 마무리해야 되돌린 값이 칸에 나온다
   if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) el.blur();
   const inToast = $('toast').contains(el);
-  const { meeting, label, step, link } = hist.pop();
+  const { meeting, label, step } = hist.pop();
   const before = ctx.meeting;
   ctx.meeting = meeting;
   save();
   board.restored(before, meeting);
-  if (link) decl.swapLink(link);
   decl.markStale();
   if (step && step !== ctx.step) go(step, { focus: true });
   else { VIEWS[ctx.step].render(); if (inToast) $('btn-undo').focus({ preventScroll: true }); }
@@ -214,7 +212,8 @@ function wireTools() {
     if (!r.ok) { toast(`불러오지 못했어요. ${r.error}`, 'warn'); return; }
     const had = ctx.meeting.cards.length;
     board.reset();
-    commit(r.meeting, { render: false, label: '회의 파일 불러오기', other: true });
+    // 불러온 회의는 늘 새 표식을 받는다: 같은 파일을 틀로 여러 번 불러도 앞 회의의 링크와 섞이지 않는다
+    commit({ ...r.meeting, mid: newMid() }, { render: false, label: '회의 파일 불러오기' });
     go(r.meeting.cards.some((c) => c.place !== 'tray') ? 'board' : 'make');
     toast(`회의 파일을 불러왔어요. 카드 ${r.meeting.cards.length}장.${had ? ` 하던 회의(카드 ${had}장)는 되돌리기로 다시 열 수 있어요.` : ''}`, '', { undo: true });
   });
@@ -251,7 +250,7 @@ function wireTools() {
     disarm();
     closeMenu();
     board.reset();
-    commit(emptyMeeting(todayISO()), { render: false, label: '새 회의 시작', other: true });
+    commit(emptyMeeting(todayISO()), { render: false, label: '새 회의 시작' });
     go('make', { focus: true });
     toast('새 회의를 시작했어요.', '', { undo: true });
   });

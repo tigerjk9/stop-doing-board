@@ -160,23 +160,18 @@ function reorder(kind, x, dir) {
   ctx.announce(`${x.title}: ${ranked(next, kind).findIndex((c) => c.id === x.id) + 1}번째로 옮겼어요.`);
 }
 
-/** 만든 링크: 담은 내용과 화면 상자. 다시 그려도(순서 바꾸기, 단계 오가기) 남는다 */
-let link = null;
+/** 회의마다(mid) 마지막으로 만든 링크: 담은 내용과 화면 상자. 다시 그려도, 다른 회의에 다녀와도 남는다 */
+const links = new Map();
+let shownBox = null;
 const STALE = h('p', { class: 'note share-stale' }, "선언문을 고쳤어요. 아까 복사한 링크에는 고치기 전 내용이 담겨 있으니 '링크 복사'를 다시 눌러 주세요.");
 
-/** 다른 회의로 바뀔 때 링크를 거두거나(null) 되돌릴 때 다시 놓는다. 앞의 것을 돌려준다 */
-export function swapLink(next) {
-  const was = link;
-  was?.box.remove();
-  STALE.remove();
-  link = next;
-  return was;
-}
-
-/** 링크를 만든 뒤 내용이 달라졌으면 옛 링크 상자를 치우고 다시 복사하라고 알린다. 되돌려 같아지면 상자가 돌아온다 */
-export function markStale(d = link && buildDeclaration(ctx.meeting)) {
-  const want = !link || isEmptyDeclaration(d) ? null : JSON.stringify(toCompact(d)) === link.text ? link.box : STALE;
-  for (const el of [link?.box, STALE]) if (el && el !== want) el.remove();
+/** 이 회의의 링크를 만든 뒤 내용이 달라졌으면 옛 링크 상자를 치우고 다시 복사하라고 알린다. 되돌려 같아지면 상자가 돌아온다 */
+export function markStale(d = null) {
+  const link = links.get(ctx.meeting.mid);
+  const now = link && (d || buildDeclaration(ctx.meeting));
+  const want = !link || isEmptyDeclaration(now) ? null : JSON.stringify(toCompact(now)) === link.text ? link.box : STALE;
+  if (shownBox !== want) shownBox?.remove();
+  shownBox = want;
   if (want && !want.isConnected) $('decl-notes').append(want);
 }
 
@@ -234,6 +229,7 @@ function downloadDeclJSON(d = buildDeclaration(ctx.meeting)) {
 }
 
 async function share() {
+  const { mid } = ctx.meeting;
   const d = buildDeclaration(ctx.meeting);
   if (isEmptyDeclaration(d)) return;
   if (!canCompress()) {
@@ -253,14 +249,12 @@ async function share() {
     await navigator.clipboard.writeText(url);
     copied = true;
   } catch { /* 아래에서 칸에 보여 준다 */ }
-  const notes = $('decl-notes');
-  link?.box.remove();
   const input = h('input', { type: 'text', readonly: true, value: url, 'aria-label': '선언문 링크', class: 'share-input' });
   const box = h('div', { class: 'note share-box' },
     h('p', { style: 'margin:0 0 6px' }, copied ? '링크를 복사했어요. 받는 사람은 읽기만 할 수 있고, 다음 해 3월에 같은 링크로 돌아볼 수 있어요.' : '이 링크를 복사해 보내세요.'),
     input,
     url.length > 6000 ? h('p', { style: 'margin:6px 0 0' }, `링크가 길어요(${url.length}자). 메신저에 따라 잘릴 수 있으니 선언문 파일도 함께 보내 주세요.`) : null);
-  link = { text: JSON.stringify(toCompact(d)), box };
+  links.set(mid, { text: JSON.stringify(toCompact(d)), box });
   input.style.width = '100%';
   markStale();
   if (!copied) { input.focus(); input.select(); }
