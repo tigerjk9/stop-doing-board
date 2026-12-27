@@ -1,7 +1,7 @@
 // 덜 하기 회의 — 기기 안 저장(localStorage)과 회의 파일(JSON) 내보내기·불러오기.
 // 불러온 파일은 믿지 않는다: 모양을 하나하나 확인하고, 고칠 수 있는 것은 고치고(옛 판의 빠진 칸 채우기),
 // 고칠 수 없으면 까닭을 한국어로 알리고 거절한다.
-import { emptyMeeting, emptyLists, PLACES, MAX_CARDS, clamp01, sameTitle } from './board.js';
+import { emptyMeeting, newMid, emptyLists, PLACES, MAX_CARDS, clamp01, sameTitle } from './board.js';
 import { resizeVoting, KINDS, MAX_PEOPLE } from './votes.js';
 import { cleanText, cleanNote, parseHours, todayISO } from './format.js';
 import { normalizeReview } from './review.js';
@@ -31,6 +31,7 @@ export function normalizeMeeting(raw, today = todayISO()) {
   if (raw.cards.length > MAX_CARDS) fail(`카드가 너무 많아요(${MAX_CARDS}장까지).`);
 
   const base = emptyMeeting(/^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : today);
+  if (/^[a-z0-9]{1,16}$/.test(raw.mid)) base.mid = raw.mid; else delete base.mid;
   base.title = cleanText(raw.title, 80);
   const ids = new Set();
   const cards = [];
@@ -99,6 +100,9 @@ export function exportMeeting(m, now = new Date()) {
  * 회의 파일 글 → {ok:true, meeting} | {ok:false, error}
  * 감싼 꼴({app, v, meeting})과 회의만 있는 꼴을 모두 받는다.
  */
+/** 표식이 없는 옛 회의 파일은 불러올 때 새 표식을 받는다 */
+const marked = (m) => (m.mid ? m : { ...m, mid: newMid() });
+
 export function importMeeting(text, today) {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, error: '빈 파일이에요.' };
   if (text.length > MAX_FILE) return { ok: false, error: '파일이 너무 커요.' };
@@ -108,9 +112,9 @@ export function importMeeting(text, today) {
     if (o && typeof o === 'object' && 'meeting' in o) {
       if (o.app !== undefined && o.app !== APP) return { ok: false, error: '덜 하기 회의 파일이 아니에요.' };
       if (Number.isInteger(o.v) && o.v > VERSION) return { ok: false, error: '더 새 판의 덜 하기 회의에서 만든 파일이에요. 앱을 새로 고친 뒤 다시 불러 주세요.' };
-      return { ok: true, meeting: normalizeMeeting(o.meeting, today) };
+      return { ok: true, meeting: marked(normalizeMeeting(o.meeting, today)) };
     }
-    return { ok: true, meeting: normalizeMeeting(o, today) };
+    return { ok: true, meeting: marked(normalizeMeeting(o, today)) };
   } catch (e) {
     if (e instanceof ImportError) return { ok: false, error: e.message };
     return { ok: false, error: '파일을 읽지 못했어요.' };

@@ -39,8 +39,13 @@ export function whereLabel(card) {
   return PLACE_NAME[card.place] || '';
 }
 
+export function newMid() {
+  return Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+}
+
+/** mid: 회의를 가리는 표식. 만든 링크가 어느 회의의 것인지 알아보는 데만 쓴다(옛 회의에는 없다) */
 export function emptyMeeting(date) {
-  return { v: 1, title: '', date, people: 6, perPerson: 3, seq: 0, cards: [], votes: { stop: emptyLists(6), focus: emptyLists(6) } };
+  return { v: 1, mid: newMid(), title: '', date, people: 6, perPerson: 3, seq: 0, cards: [], votes: { stop: emptyLists(6), focus: emptyLists(6) } };
 }
 
 export function emptyLists(n) {

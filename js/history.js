@@ -7,11 +7,11 @@ export function createHistory(max = MAX_STEPS) {
   const stack = [];
   return {
     get size() { return stack.length; },
-    /** 고치기 전 회의를 쌓는다. info: {label, step, group, link} */
+    /** 고치기 전 회의를 쌓는다. info: {label, step, group} */
     push(meeting, info = {}, now = Date.now()) {
       const top = stack[stack.length - 1];
       if (info.group && top && top.group === info.group && now - top.at < GAP) { top.at = now; return; }
-      stack.push({ meeting, label: info.label || '', step: info.step, group: info.group || null, link: info.link || null, at: now });
+      stack.push({ meeting, label: info.label || '', step: info.step, group: info.group || null, at: now });
       if (stack.length > max) stack.shift();
     },
     peek() { return stack[stack.length - 1] || null; },
