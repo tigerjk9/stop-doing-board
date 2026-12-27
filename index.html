@@ -12,10 +12,12 @@
       var first = sw && sw.controller;
       if (!first) return;
       var KEY = 'sdb-reloaded';
-      function busy() { // 아직 저장되지 않은 글이나 파일로 연 선언문이 있으면 기다린다
+      function busy() { // 되돌릴 것(새 JS만 'false'로 바꾼다), 아직 저장되지 않은 글, 파일로 연 선언문이 있으면 기다린다
         var el = document.activeElement;
+        var undo = document.getElementById('btn-undo');
         var draft = ['custom-title', 'custom-hours'].map(function (id) { return document.getElementById(id); });
-        return draft.some(function (x) { return x && x.value; })
+        return (!!undo && undo.getAttribute('aria-disabled') === 'false')
+          || draft.some(function (x) { return x && x.value; })
           || (document.body.classList.contains('shared-mode') && location.hash.length < 2)
           || (!!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.readOnly && draft.indexOf(el) < 0);
       }
