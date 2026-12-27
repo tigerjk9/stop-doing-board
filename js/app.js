@@ -1,6 +1,7 @@
 // 덜 하기 회의 — 화면 묶기: 상태 하나(회의), 단계 셋, 저장, 회의 파일, 나눠 받은 선언문 열기.
-import { $ } from './dom.js';
-import { loadMeeting, saveMeeting, loadSettings, saveSettings, exportMeeting, importMeeting, storageWorks, APP } from './store.js';
+import { $, h, typing } from './dom.js';
+import { loadMeeting, saveMeeting, loadSettings, saveSettings, exportMeeting, importMeeting, storageWorks, APP, KEY } from './store.js';
+import { createHistory } from './history.js';
 import { emptyMeeting } from './board.js';
 import { todayISO } from './format.js';
 import { readDeclarationHash, unpackDeclaration, canCompress } from './codec.js';
@@ -11,6 +12,7 @@ import * as board from './view-board.js';
 import * as decl from './view-decl.js';
 
 const VIEWS = { make, board, decl };
+const hist = createHistory();
 const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 
 const ctx = {
@@ -27,18 +29,76 @@ const ctx = {
   download,
 };
 
-function commit(next, { render = true } = {}) {
+/**
+ * 회의 바꾸기. label: 되돌리기에 쓸 이름, group: 이어 치는 글을 묶는 이름.
+ */
+function commit(next, { render = true, label = '고친 것', group = null } = {}) {
+  if (next === ctx.meeting) return;
+  hist.push(ctx.meeting, { label, step: ctx.step, group });
+  if ($('toast').querySelector('button')) hideToast();
   ctx.meeting = next;
-  if (ctx.canSave && !saveMeeting(storage, next)) {
+  save();
+  decl.markStale();
+  if (render) VIEWS[ctx.step].render();
+}
+
+function save() {
+  if (ctx.canSave && !saveMeeting(storage, ctx.meeting)) {
     ctx.canSave = false;
     showBanner("이 브라우저에서는 회의가 저장되지 않아요. 끝내기 전에 '회의 파일'에서 회의 파일로 받아 두세요.");
   }
-  if (render) VIEWS[ctx.step].render();
+  paintUndo();
+}
+
+function paintUndo() {
+  const top = hist.peek();
+  $('btn-undo').setAttribute('aria-disabled', top ? 'false' : 'true');
+  $('btn-undo').title = top ? `되돌리기: ${top.label}` : '되돌릴 것이 없어요';
+}
+
+const isShared = () => document.body.classList.contains('shared-mode');
+
+function undo() {
+  if (isShared()) return;
+  if (!hist.size) { announce('되돌릴 것이 없어요.'); return; }
+  const el = document.activeElement;
+  // 칸에 치던 글이 있으면 먼저 마무리해야 되돌린 값이 칸에 나온다
+  if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) el.blur();
+  const inToast = $('toast').contains(el);
+  const { meeting, label, step } = hist.pop();
+  const before = ctx.meeting;
+  ctx.meeting = meeting;
+  save();
+  board.restored(before, meeting);
+  decl.markStale();
+  if (step && step !== ctx.step) go(step, { focus: true });
+  else { VIEWS[ctx.step].render(); if (inToast) $('btn-undo').focus({ preventScroll: true }); }
+  toast(`되돌렸어요: ${label}`);
+}
+
+/** 다른 탭에서 고친 회의를 다시 읽는다. 이 탭의 기록으로 되돌리면 그 탭의 것을 덮으므로 기록은 비운다 */
+let told = true;
+function readOther() {
+  ctx.meeting = loadMeeting(storage, todayISO()).meeting;
+  hist.clear();
+  paintUndo();
+  if (isShared()) return;
+  board.restored(null, ctx.meeting);
+  VIEWS[ctx.step].render();
+  decl.markStale();
+  told = false;
+  tellOther();
+}
+function tellOther() {
+  if (told || document.hidden) return;
+  told = true;
+  toast('다른 탭에서 고친 회의를 다시 읽었어요. 회의는 한 탭에서만 하는 편이 안전해요.', 'warn');
 }
 
 function go(step, { focus = false } = {}) {
   if (!VIEWS[step]) step = 'make';
   ctx.step = step;
+  document.body.dataset.step = step;
   for (const s of Object.keys(VIEWS)) $(`view-${s}`).hidden = s !== step;
   $('view-shared').hidden = true;
   for (const b of document.querySelectorAll('.step')) {
@@ -56,12 +116,23 @@ function go(step, { focus = false } = {}) {
 }
 
 let toastTimer = 0;
-function toast(msg, kind = '') {
+function hideToast() {
+  clearTimeout(toastTimer);
+  $('toast').className = 'toast';
+  if (!$('toast').contains(document.activeElement)) $('toast').querySelector('button')?.remove();
+}
+/** 알림. undo: 잃는 동작이면 알림 안에 되돌리기 단추를 두고 조금 더 오래 보여 준다 */
+function toast(msg, kind = '', { undo: withUndo = false } = {}) {
   const t = $('toast');
-  t.textContent = msg;
+  t.replaceChildren(h('span', {}, msg), withUndo ? h('button', { type: 'button', class: 'toast-undo', onclick: undo }, '되돌리기') : '');
+  // 옮기기 상자나 아래 띠가 떠 있으면 그 위에 띄운다
+  const tops = ['card-panel', 'make-strip'].map((id) => $(id).getBoundingClientRect()).filter((r) => r.height && r.top < window.innerHeight).map((r) => r.top);
+  t.style.bottom = `${tops.length ? Math.min(window.innerHeight - 120, window.innerHeight - Math.min(...tops) + 10) : 22}px`;
   t.className = `toast show${kind ? ` ${kind}` : ''}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'toast'; }, Math.min(9000, 2600 + msg.length * 45));
+  const wait = withUndo ? 12000 : Math.min(9000, 2600 + msg.length * 45);
+  const close = () => { if (t.matches(':focus-within')) toastTimer = setTimeout(close, 3000); else hideToast(); };
+  toastTimer = setTimeout(close, wait);
 }
 
 function announce(msg) {
@@ -139,10 +210,11 @@ function wireTools() {
     }
     const r = importMeeting(text, todayISO());
     if (!r.ok) { toast(`불러오지 못했어요. ${r.error}`, 'warn'); return; }
+    const had = ctx.meeting.cards.length;
     board.reset();
-    commit(r.meeting, { render: false });
+    commit(r.meeting, { render: false, label: '회의 파일 불러오기' });
     go(r.meeting.cards.some((c) => c.place !== 'tray') ? 'board' : 'make');
-    toast(`회의 파일을 불러왔어요. 카드 ${r.meeting.cards.length}장.`);
+    toast(`회의 파일을 불러왔어요. 카드 ${r.meeting.cards.length}장.${had ? ` 하던 회의(카드 ${had}장)는 되돌리기로 다시 열 수 있어요.` : ''}`, '', { undo: true });
   });
 
   $('decl-file').addEventListener('change', async (e) => {
@@ -162,27 +234,43 @@ function wireTools() {
   });
 
   let armed = 0;
+  let armTimer = 0;
   const reset = $('btn-reset');
+  const disarm = () => { armed = 0; clearTimeout(armTimer); reset.textContent = '새 회의 시작'; };
+  menu.addEventListener('toggle', () => { if (!menu.open) disarm(); });
   reset.addEventListener('click', () => {
-    if (Date.now() - armed > 5000) {
+    if (!armed) {
       armed = Date.now();
       reset.textContent = '한 번 더 누르면 지금 회의를 지워요';
-      setTimeout(() => { reset.textContent = '새 회의 시작'; }, 5000);
+      armTimer = setTimeout(disarm, 5000);
       return;
     }
-    armed = 0;
-    reset.textContent = '새 회의 시작';
+    if (Date.now() - armed < 800) return; // 두 번 잇달아 누른 것(더블클릭)은 확인으로 치지 않는다
+    disarm();
     closeMenu();
     board.reset();
-    commit(emptyMeeting(todayISO()), { render: false });
+    commit(emptyMeeting(todayISO()), { render: false, label: '새 회의 시작' });
     go('make', { focus: true });
-    toast('새 회의를 시작했어요.');
+    toast('새 회의를 시작했어요.', '', { undo: true });
   });
+
+  $('btn-undo').addEventListener('click', undo);
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || (e.code !== 'KeyZ' && e.key !== 'z')) return;
+    if (typing(e.target)) return; // 글 칸에서는 브라우저의 글 되돌리기를 쓴다
+    e.preventDefault();
+    undo();
+  });
+  // 건너뛰기 링크가 주소 해시(선언문)를 지우지 않게 초점만 옮긴다
+  document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); $('main').focus(); });
+  window.addEventListener('storage', (e) => { if (e.key === KEY && e.newValue) readOther(); });
+  document.addEventListener('visibilitychange', tellOther);
 }
 
 function openShared(d) {
   document.body.classList.add('shared-mode');
   $('steps').hidden = true;
+  $('btn-undo').hidden = true;
   $('file-menu').hidden = true;
   $('lede').textContent = '나눠 받은 선언문을 보고 있어요.';
   for (const s of Object.keys(VIEWS)) $(`view-${s}`).hidden = true;
@@ -223,8 +311,10 @@ export async function start() {
   make.init(ctx);
   board.init(ctx);
   decl.init(ctx);
+  paintUndo();
   if (!(await route())) go(ctx.meeting.cards.length ? ctx.settings.step : 'make');
-  window.addEventListener('hashchange', () => { if (readDeclarationHash(location.hash)) location.reload(); });
+  // 선언문 링크가 들어오면 그것을, 뒤로 가기로 해시가 사라지면 내 회의를 연다
+  window.addEventListener('hashchange', () => { if (readDeclarationHash(location.hash) || (isShared() && location.hash.length < 2)) location.reload(); });
   document.documentElement.dataset.ready = '1';
 }
 

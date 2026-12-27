@@ -4,12 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>덜 하기 회의</title>
+  <script>
+    // 새 판이 나온 뒤 첫 열기: 새 HTML에 옛 워커가 담아 둔 옛 JS가 섞인다. 새 워커가 자리를 잡으면 한 번 다시 읽는다.
+    // 옛 JS에 기대지 않게 여기 따로 둔다. 주소(#d=…)는 그대로이고, 첫 방문(워커 없음)에는 아무것도 하지 않는다.
+    (function () {
+      var sw = navigator.serviceWorker;
+      var first = sw && sw.controller;
+      if (!first) return;
+      var KEY = 'sdb-reloaded';
+      function busy() { // 아직 저장되지 않은 글이나 파일로 연 선언문이 있으면 기다린다
+        var el = document.activeElement;
+        var draft = ['custom-title', 'custom-hours'].map(function (id) { return document.getElementById(id); });
+        return draft.some(function (x) { return x && x.value; })
+          || (document.body.classList.contains('shared-mode') && location.hash.length < 2)
+          || (!!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.readOnly && draft.indexOf(el) < 0);
+      }
+      function swap() {
+        if (busy()) { setTimeout(swap, 400); return; }
+        try { // 어떤 까닭으로든 되풀이해 읽지 않게
+          if (Date.now() - Number(sessionStorage.getItem(KEY)) < 10000) return;
+          sessionStorage.setItem(KEY, String(Date.now()));
+        } catch (e) { return; }
+        location.reload();
+      }
+      sw.addEventListener('controllerchange', swap, { once: true });
+      // 열 때 새 판이 없었다면 이 화면은 온전하다. 회의 도중 다른 탭이 새 판을 받아도 다시 읽지 않는다
+      sw.getRegistration().then(function (r) { return r && r.update().then(function () { return r; }); }).then(function (r) {
+        if (r && !r.installing && !r.waiting && r.active === first) sw.removeEventListener('controllerchange', swap);
+      }).catch(function () { /* 인터넷이 끊겼으면 다음에 */ });
+    }());
+  </script>
   <meta name="description" content="학년 교육과정 평가회에서 올해 한 일을 배움과 품 판 위에 함께 놓고, 내년에 하지 않을 다섯과 집중할 셋을 한 장 선언문으로 뽑습니다.">
   <meta name="theme-color" content="#e7d7b6">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="덜 하기 회의">
+  <meta property="og:description" content="올해 한 일을 배움과 품 판 위에 함께 놓고, 내년에 하지 않을 다섯과 집중할 셋을 한 장 선언문으로 뽑는 학년 회의 도구입니다.">
+  <meta property="og:url" content="https://stop-doing-board.vercel.app/">
+  <meta property="og:image" content="https://stop-doing-board.vercel.app/icons/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="코르크판 위 네 칸에 학교에서 한 일 카드가 놓여 있고, 오른쪽에 주황 모래시계가 있는 회의 화면">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preload" href="fonts/hand-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/SUITE-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,6 +67,7 @@
       <button type="button" class="step" data-step="decl"><span class="step-no" aria-hidden="true">3</span>선언문</button>
     </nav>
     <div class="tools" id="tools">
+      <button type="button" class="tool" id="btn-undo" aria-disabled="true" aria-keyshortcuts="Control+Z Meta+Z">되돌리기</button>
       <button type="button" class="tool" id="btn-sound" aria-pressed="true">소리 켬</button>
       <details class="menu" id="file-menu">
         <summary class="tool">회의 파일</summary>
@@ -111,6 +153,10 @@
           </div>
         </section>
       </div>
+      <div class="make-strip" id="make-strip" hidden>
+        <span id="strip-count"></span>
+        <button type="button" class="btn primary" id="go-board-strip">판으로 가져가기</button>
+      </div>
     </section>
 
     <!-- 2. 판 -->
@@ -132,6 +178,7 @@
           </div>
         </div>
         <p class="vote-hint" id="vote-hint">카드를 끌어 판에 놓으며 이야기하세요. 다 놓으면 스티커를 붙입니다.</p>
+        <button type="button" class="btn ghost" id="deal-on">한 장씩 놓기</button>
         <button type="button" class="btn ghost" id="auto-stop">그만 스티커 많은 카드를 통으로</button>
       </div>
 
@@ -141,6 +188,24 @@
           <div class="tray zone" id="tray" data-drop="tray"></div>
           <p class="zone-empty" id="tray-empty">카드를 모두 놓았어요. 판 위 카드를 여기로 끌면 되돌아와요.</p>
           <button type="button" class="tray-add" id="tray-add">카드 더 만들기</button>
+        </section>
+
+        <section class="deal zone" id="deal" data-drop="tray" aria-labelledby="h-deal" hidden>
+          <div class="deal-head">
+            <h3 class="hand zone-title" id="h-deal">한 장씩 놓기</h3>
+            <p class="deal-left" id="deal-left"></p>
+          </div>
+          <div class="deal-slot" id="deal-slot"></div>
+          <div class="q-pick" role="group" aria-label="이 카드를 놓을 칸">
+            <button type="button" class="cp-btn" data-q="tl" aria-keyshortcuts="1"><b class="key">1</b> 품 작고<br>배움 큼</button>
+            <button type="button" class="cp-btn" data-q="tr" aria-keyshortcuts="2"><b class="key">2</b> 품 크고<br>배움 큼</button>
+            <button type="button" class="cp-btn" data-q="bl" aria-keyshortcuts="3"><b class="key">3</b> 품 작고<br>배움 작음</button>
+            <button type="button" class="cp-btn warm" data-q="br" aria-keyshortcuts="4"><b class="key">4</b> 품 크고<br>배움 작음</button>
+          </div>
+          <div class="deal-foot">
+            <button type="button" class="btn" id="deal-skip" aria-keyshortcuts="0"><b class="key">0</b> 건너뛰기</button>
+            <button type="button" class="btn ghost" id="deal-off">모두 펼쳐 보기</button>
+          </div>
         </section>
 
         <section class="board-panel" aria-labelledby="h-board-axes">
@@ -188,11 +253,11 @@
           <button type="button" class="tool" id="cp-close">닫기</button>
         </div>
         <div class="cp-buttons">
-          <div class="cp-quads" role="group" aria-label="판의 칸으로 옮기기">
-            <button type="button" class="cp-btn" data-q="tl">품 작고<br>배움 큼</button>
-            <button type="button" class="cp-btn" data-q="tr">품 크고<br>배움 큼</button>
-            <button type="button" class="cp-btn" data-q="bl">품 작고<br>배움 작음</button>
-            <button type="button" class="cp-btn warm" data-q="br">품 크고<br>배움 작음</button>
+          <div class="cp-quads q-pick" role="group" aria-label="판의 칸으로 옮기기">
+            <button type="button" class="cp-btn" data-q="tl" aria-keyshortcuts="1"><b class="key">1</b> 품 작고 배움 큼</button>
+            <button type="button" class="cp-btn" data-q="tr" aria-keyshortcuts="2"><b class="key">2</b> 품 크고 배움 큼</button>
+            <button type="button" class="cp-btn" data-q="bl" aria-keyshortcuts="3"><b class="key">3</b> 품 작고 배움 작음</button>
+            <button type="button" class="cp-btn warm" data-q="br" aria-keyshortcuts="4"><b class="key">4</b> 품 크고 배움 작음</button>
           </div>
           <div class="cp-places" role="group" aria-label="판 밖으로 옮기기">
             <button type="button" class="cp-btn stop" data-place="stop">그만둠 통</button>
@@ -200,7 +265,7 @@
             <button type="button" class="cp-btn" data-place="tray">놓을 카드로</button>
           </div>
         </div>
-        <p class="cp-keys">판 위 카드는 화살표로 조금씩, Shift와 화살표로 옆 칸으로 옮깁니다. Esc로 닫아요.</p>
+        <p class="cp-keys">숫자 1~4로 칸에 놓고, 판 위 카드는 화살표로 조금씩, Shift와 화살표로 옆 칸으로 옮깁니다. Esc로 닫아요.</p>
       </div>
 
       <div class="view-foot">
@@ -217,7 +282,7 @@
         <button type="button" class="btn" id="btn-share">링크 복사</button>
         <button type="button" class="btn ghost" id="btn-decl-json">선언문 파일 받기</button>
       </div>
-      <div class="decl-notes" id="decl-notes"></div>
+      <div class="decl-notes" id="decl-notes" tabindex="-1"></div>
       <div class="decl-host" id="decl-host"></div>
     </section>
 
@@ -233,6 +298,14 @@
       <div class="decl-host" id="shared-host"></div>
     </section>
   </main>
+
+  <div class="print-board" id="print-board"></div>
+
+  <footer class="about">
+    <img src="icons/profile-caricature.jpg" alt="" width="44" height="44" loading="lazy">
+    <p><b>닷커넥터(김진관)</b><br>질문 중심 수업과 학습과학을 연구하는 초등 교사가 만들었습니다.</p>
+    <p class="about-links"><a href="https://tigerjk9.github.io/" target="_blank" rel="noopener">블로그</a> <a href="https://tigerjk9.github.io/about/" target="_blank" rel="noopener">소개</a></p>
+  </footer>
 
   <div class="drag-layer" id="drag-layer" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

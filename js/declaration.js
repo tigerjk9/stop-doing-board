@@ -3,6 +3,8 @@
 //  - 하지 않을 다섯: 그만둠 통에 넣은 카드. 그만 스티커가 많은 순, 같으면 든 시간이 큰 순, 그다음 만든 순. 여섯째부터는 '그 밖에'.
 //  - 집중할 셋: 그만둠 통 밖의 카드 가운데 힘 모을 스티커가 한 장이라도 붙은 것. 많은 순, 같으면 배움 쪽으로 높이 놓인 순.
 //  - 자르는 자리에서 스티커 수가 같은 카드가 넘치면 tie에 담아 화면에서 알린다(앱이 대신 정하지 않는다).
+//  - 사람이 위·아래로 바꾼 순서는 meeting.order에 카드 id로 남고, 스티커 순보다 앞선다. 뒤에 들어온 카드는 그 아래에 붙는다.
+import { MAX_CARDS } from './board.js';
 import { tally, rankByStop } from './votes.js';
 import { cleanText, cleanNote } from './format.js';
 
@@ -26,16 +28,51 @@ function tieAt(list, slots, score) {
   return list.filter((c) => score(c) === edge);
 }
 
-export function buildDeclaration(m) {
+function byHand(m, kind, list) {
+  const ids = m.order?.[kind] || [];
+  const at = (c) => { const i = ids.indexOf(c.id); return i < 0 ? ids.length : i; };
+  return list.sort((a, b) => at(a) - at(b));
+}
+
+/** 선언문에 오를 차례대로 줄 세운 카드. kind: 'stop' 그만둠 통의 카드, 'focus' 힘 모을 스티커를 받은 카드 */
+export function ranked(m, kind) {
+  if (kind === 'stop') return byHand(m, 'stop', rankByStop(m, m.cards.filter((c) => c.place === 'stop')));
   const t = tally(m);
   const order = new Map(m.cards.map((c, i) => [c.id, i]));
-  const stopsAll = rankByStop(m, m.cards.filter((c) => c.place === 'stop'));
-  const focusCands = m.cards
+  return byHand(m, 'focus', m.cards
     // 그만둘 일과 '덜 품 들게' 칸의 일은 집중할 일로 세지 않는다(한 카드가 두 목록에 나오지 않게)
     .filter((c) => c.place !== 'stop' && c.place !== 'lighten' && t[c.id].focus > 0)
     .sort((a, b) => t[b.id].focus - t[a.id].focus
       || (b.place === 'board' ? b.y : -1) - (a.place === 'board' ? a.y : -1)
-      || order.get(a.id) - order.get(b.id));
+      || order.get(a.id) - order.get(b.id)));
+}
+
+/** 선언문 순서에서 한 칸 위(-1)·아래(1)로. 끝이면 받은 회의를 그대로 돌려준다 */
+export function moveRank(m, kind, id, dir) {
+  const ids = ranked(m, kind).map((c) => c.id);
+  const i = ids.indexOf(id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return m;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  return { ...m, order: { stop: [], focus: [], ...m.order, [kind]: ids } };
+}
+
+/** 손으로 바꾼 순서를 지우고 스티커 많은 순으로 */
+export function clearRank(m, kind) {
+  const order = { stop: [], focus: [], ...m.order, [kind]: [] };
+  const { order: _, ...rest } = m;
+  return order.stop.length || order.focus.length ? { ...rest, order } : rest;
+}
+
+export function buildDeclaration(m) {
+  const t = tally(m);
+  const stopsAll = ranked(m, 'stop');
+  const focusCands = ranked(m, 'focus');
+  // 사람이 이미 순서를 정한 동점은 다시 묻지 않는다
+  const tie = (kind, list, slots) => {
+    const same = tieAt(list, slots, (c) => t[c.id][kind]);
+    return same.every((c) => m.order?.[kind]?.includes(c.id)) ? [] : same.map((c) => c.title);
+  };
   const stopItem = (c) => ({ id: c.id, title: c.title, hours: c.hours, votes: t[c.id].stop, worry: c.worry || '', remedy: c.remedy || '' });
   const returnedCards = stopsAll;
   return {
@@ -44,9 +81,11 @@ export function buildDeclaration(m) {
     people: m.people,
     stops: stopsAll.slice(0, STOP_SLOTS).map(stopItem),
     moreStops: stopsAll.slice(STOP_SLOTS).map(stopItem),
-    stopTie: tieAt(stopsAll, STOP_SLOTS, (c) => t[c.id].stop).map((c) => c.title),
+    stopTie: tie('stop', stopsAll, STOP_SLOTS),
     focus: focusCands.slice(0, FOCUS_SLOTS).map((c) => ({ id: c.id, title: c.title, hours: c.hours, votes: t[c.id].focus })),
-    focusTie: tieAt(focusCands, FOCUS_SLOTS, (c) => t[c.id].focus).map((c) => c.title),
+    // 셋에 들지 못한 카드(화면에서 순서를 바꿀 때만 쓰고, 링크·그림·인쇄에는 담지 않는다)
+    moreFocus: focusCands.slice(FOCUS_SLOTS).map((c) => ({ id: c.id, title: c.title, hours: c.hours, votes: t[c.id].focus })),
+    focusTie: tie('focus', focusCands, FOCUS_SLOTS),
     lighten: m.cards.filter((c) => c.place === 'lighten').map((c) => ({ id: c.id, title: c.title, hours: c.hours, mandatory: !!c.mandatory, how: c.how || '' })),
     returned: Math.round(returnedCards.reduce((s, c) => s + (c.hours ?? 0), 0) * 10) / 10,
     unknown: returnedCards.filter((c) => c.hours == null).length,
@@ -70,7 +109,7 @@ export function toCompact(d) {
   };
 }
 
-const LIMIT = 60;
+const LIMIT = MAX_CARDS; // 회의에 만들 수 있는 카드 수만큼(그보다 적게 잡으면 보낸 링크가 열리지 않는다)
 const hoursOk = (h) => h === null || (typeof h === 'number' && Number.isFinite(h) && h >= 0 && h <= 2000);
 const intOk = (v) => Number.isInteger(v) && v >= 0 && v <= 300;
 const strOk = (s, max) => typeof s === 'string' && s.length <= max;

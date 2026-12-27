@@ -54,10 +54,12 @@ export function tally(m) {
 
 /**
  * 모인 사람 수·사람마다 장수 바꾸기. 줄이면 뒤에 붙인 스티커부터 뗀다.
+ * 빈 칸이나 숫자가 아닌 값은 이전 값을 그대로 둔다.
  */
 export function resizeVoting(m, people, perPerson) {
-  const p = Math.min(MAX_PEOPLE, Math.max(1, Math.round(Number(people)) || 1));
-  const k = Math.min(MAX_PER_PERSON, Math.max(1, Math.round(Number(perPerson)) || 1));
+  const read = (v, old, max) => (String(v ?? '').trim() === '' || !Number.isFinite(Number(v)) ? old : Math.min(max, Math.max(1, Math.round(Number(v)))));
+  const p = read(people, m.people, MAX_PEOPLE);
+  const k = read(perPerson, m.perPerson, MAX_PER_PERSON);
   const votes = {};
   for (const kind of KINDS) {
     const lists = emptyLists(p);

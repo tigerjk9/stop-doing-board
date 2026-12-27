@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   quadrantOf, clamp01, emptyMeeting, addCard, removeCard, renameCard, setHours, setMandatory, moveCard,
   moveToQuadrant, nudge, jump, totals, hourglassLevels, spotInQuadrant, findCard, whereLabel, setNote, MAX_CARDS,
-  findSpot, placeOnBoard, quadrantBounds, quadrantScales, quadrantCapacity, arrangeQuadrant, SCALES, FOOTPRINT,
+  findSpot, placeOnBoard, quadrantBounds, quadrantScales, quadrantCapacity, arrangeQuadrant, onlyMoved, tidyBoard, hasHidden, drawnSpot, SCALES, FOOTPRINT,
 } from '../js/board.js';
 import { castVote, tally } from '../js/votes.js';
 import { meetingWith } from './helpers.mjs';
@@ -299,4 +299,44 @@ test('moveToQuadrant: 칸 단추로 채우면 네 장까지는 안 겹치고, �
       }
     }
   });
+});
+
+test('tidyBoard: 이름이 가려진 칸만 다시 늘어놓고, 카드가 속한 칸은 바꾸지 않는다', () => {
+  // 오른쪽 아래 칸에 여덟 장이 한자리에 포개져 있고, 왼쪽 위 칸 두 장은 멀쩡하다
+  const specs = Array.from({ length: 8 }, (_, i) => ({ title: `일${i}`, at: [0.7 + i * 0.002, 0.25] }));
+  const { m } = meetingWith([...specs, { title: '가', at: [0.13, 0.9] }, { title: '나', at: [0.4, 0.6] }]);
+  const where = (x) => boardCards(x).map((c) => quadrantOf(c.x, c.y));
+  assert.equal(hasHidden(m, 'br'), true);
+  const t = tidyBoard(m);
+  assert.deepEqual(where(t), where(m));
+  assert.equal(hasHidden(t, 'br'), false);
+  assert.deepEqual(t.cards.slice(8), m.cards.slice(8), '멀쩡한 칸은 그대로');
+  assert.equal(tidyBoard(t), t, '고칠 것이 없으면 같은 회의를 돌려준다');
+  // 크기가 줄어도 칸은 그대로
+  const small = { ...F, w: 0.3, h: 0.22, title: 0.16 };
+  assert.deepEqual(where(tidyBoard(t, small)), where(m));
+});
+
+test('arrangeQuadrant: 이름이 한 줄인 카드는 더 촘촘히 쌓고, 세로줄이 하나면 가로 자리를 지킨다', () => {
+  const list = Array.from({ length: 12 }, (_, i) => ({ id: `k${i}`, x: 0.6 + (i % 4) * 0.02, y: 0.25 }));
+  const big = arrangeQuadrant(list, 'br');
+  const dims = Object.fromEntries(list.map((c) => [c.id, { h: 0.09, title: 0.05 }]));
+  const thin = arrangeQuadrant(list, 'br', { ...F, dims });
+  assert.equal(thin.fit, 'stacked');
+  assert.ok(thin.scale > big.scale || big.fit === 'crowded');
+  const wide = arrangeQuadrant([0.72, 0.75, 0.78].map((x, i) => ({ id: `w${i}`, x, y: 0.25 })), 'br', { ...F, w: 0.4 });
+  assert.deepEqual(Object.values(wide.spots).map((p) => p.x), [0.72, 0.75, 0.78]);
+  const at = drawnSpot({ id: 'z', x: 0.5, y: 0.49 }, 'br', F);
+  assert.ok(at.x - F.w / 2 >= 0.5 && at.y + F.h / 2 <= 0.5, '그릴 때는 가운데 선에 걸치지 않는다');
+});
+
+test('onlyMoved: 꽉 찬 칸에 놓아 다른 카드를 늘어놓아도, 회의에는 옮긴 카드의 자리만 남는다', () => {
+  const specs = Array.from({ length: 24 }, (_, i) => ({ title: `일${i}`, at: [0.62 + (i % 2) * 0.25, 0.1 + i * 0.015] }));
+  const { m, ids } = meetingWith([...specs, { title: '새 일' }]);
+  const id = ids['새 일'];
+  const next = placeOnBoard(m, id, 0.8, 0.2).meeting;
+  assert.ok(next.cards.some((c, i) => c.id !== id && c.y !== m.cards[i].y));
+  const kept = onlyMoved(m, next, id);
+  assert.deepEqual(kept.cards.filter((c) => c.id !== id), m.cards.filter((c) => c.id !== id));
+  assert.deepEqual(findCard(kept, id), findCard(next, id));
 });

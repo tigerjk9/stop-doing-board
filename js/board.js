@@ -79,8 +79,10 @@ export function addCard(m, { title, hours = null, mandatory = false } = {}) {
 }
 
 export function removeCard(m, id) {
+  const drop = (l) => (l || []).filter((x) => x !== id);
   return {
     ...m,
+    ...(m.order ? { order: { stop: drop(m.order.stop), focus: drop(m.order.focus) } } : null),
     cards: m.cards.filter((c) => c.id !== id),
     votes: { stop: m.votes.stop.map((l) => l.filter((x) => x !== id)), focus: m.votes.focus.map((l) => l.filter((x) => x !== id)) },
   };
@@ -155,9 +157,10 @@ export function moveCard(m, id, target) {
  * 판 위 카드 한 장이 차지하는 크기(판 너비·높이에 대한 비율).
  * 화면은 실제 카드와 판을 재어 넘기고, 시험과 견본은 이 기본값(노트북 화면의 판 700×620px쯤)을 쓴다.
  * w·h: 카드 너비·높이, title: 카드 위쪽에서 이름이 끝나는 곳까지, band: 칸 이름 띠 높이,
- * gap: 카드 사이 띄움, edge: 칸 가장자리 띄움, ratio: 판 너비÷높이(거리 잴 때 씀).
+ * gap: 카드 사이 띄움, lap: 어긋나게 쌓을 때 이름 줄 아래 띄움, edge: 칸 가장자리 띄움, ratio: 판 너비÷높이(거리 잴 때 씀).
+ * min: 이보다 작게는 그리지 않는 배율(글자가 너무 작아지지 않게). dims: 카드마다 잰 {h, title}(이름이 한 줄이면 더 촘촘히 쌓는다).
  */
-export const FOOTPRINT = { w: 0.23, h: 0.14, title: 0.095, band: 0.09, gap: 0.013, edge: 0.012, ratio: 1.12 };
+export const FOOTPRINT = { w: 0.23, h: 0.14, title: 0.095, band: 0.09, gap: 0.013, lap: 0.007, edge: 0.012, ratio: 1.12 };
 
 function footprint(fp) {
   const f = { ...FOOTPRINT };
@@ -167,7 +170,16 @@ function footprint(fp) {
   }
   if (fp && Number.isFinite(Number(fp.ratio)) && fp.ratio > 0) f.ratio = Number(fp.ratio);
   f.title = Math.min(f.title, f.h);
+  f.dims = (fp && fp.dims) || {};
+  f.scales = SCALES.filter((s) => s >= ((fp && fp.min) || 0));
+  if (!f.scales.length) f.scales = [1];
   return f;
+}
+
+/** 배율 s로 그린 그 카드의 높이와 이름 줄. 잰 값이 없으면 넉넉한 기본값 */
+function dim(f, id, s) {
+  const d = f.dims[id];
+  return d ? { h: d.h * s, title: d.title * s } : { h: f.h, title: f.title };
 }
 
 /** 칸 안에서 카드 한가운데가 올 수 있는 범위. 카드가 칸 밖이나 칸 이름 띠 위로 삐져나가지 않게 한다 */
@@ -208,9 +220,31 @@ export function quadrantCapacity(q, fp, s = 1) {
 
 /** 카드 n장이 놓인 칸의 그리기 배율 */
 export function scaleFor(n, q, fp) {
-  for (const s of SCALES) if (quadrantCapacity(q, fp, s) >= n) return s;
-  return SCALES[SCALES.length - 1];
+  const { scales } = footprint(fp);
+  for (const s of scales) if (quadrantCapacity(q, fp, s) >= n) return s;
+  return scales[scales.length - 1];
 }
+
+/** 그릴 자리: 저장한 자리는 두고, 그릴 때만 칸 안쪽(이름 띠와 가운데 선을 넘지 않게)으로 당긴다 */
+export function drawnSpot(card, q, fp, s = 1) {
+  const f = scaled(footprint(fp), s);
+  const b = quadrantBounds(q, { ...f, h: dim(f, card.id, s).h });
+  return { x: inside(card.x, b.x0, b.x1), y: inside(card.y, b.y0, b.y1) };
+}
+
+/** 배율 s로 그렸을 때 이름 줄이 다른 카드에 가려지는 카드 id. 아래에 놓인 카드를 위에 그린다 */
+function hiddenNames(list, q, base, s) {
+  const f = scaled(base, s);
+  const ps = list.map((c) => ({ id: c.id, ...drawnSpot(c, q, base, s), ...dim(f, c.id, s) })).sort((a, b) => b.y - a.y);
+  const out = [];
+  ps.forEach((u, i) => {
+    const end = u.y + u.h / 2 - u.title; // 이름 줄이 끝나는 높이
+    if (ps.slice(i + 1).some((l) => Math.abs(u.x - l.x) < f.w && l.y + l.h / 2 > end - f.lap / 2 && l.y - l.h / 2 < u.y + u.h / 2)) out.push(u.id);
+  });
+  return out;
+}
+
+const cardsIn = (m, q) => m.cards.filter((c) => c.place === 'board' && quadrantOf(c.x, c.y) === q);
 
 /**
  * 칸마다 그리기 배율 {tl, tr, bl, br}. 카드가 놓인 모양을 보고, 이름 줄이 서로 겹치지 않는 가장 큰 배율을 고른다
@@ -218,20 +252,33 @@ export function scaleFor(n, q, fp) {
  */
 export function quadrantScales(m, fp) {
   const base = footprint(fp);
-  const by = { tl: [], tr: [], bl: [], br: [] };
-  for (const c of m.cards) if (c.place === 'board') by[quadrantOf(c.x, c.y)].push(c);
-  const out = {};
-  for (const q of QUADRANTS) {
-    const list = by[q];
-    out[q] = SCALES[SCALES.length - 1];
-    for (const s of SCALES) {
-      const f = scaled(base, s);
-      let ok = true;
-      for (let i = 0; ok && i < list.length; i++) for (let j = 0; ok && j < i; j++) if (coversTitle(list[i], list[j], f)) ok = false;
-      if (ok) { out[q] = s; break; }
-    }
-  }
-  return out;
+  const last = base.scales[base.scales.length - 1];
+  return Object.fromEntries(QUADRANTS.map((q) => {
+    const list = cardsIn(m, q);
+    return [q, base.scales.find((s) => !hiddenNames(list, q, base, s).length) ?? last];
+  }));
+}
+
+/** 가장 작게 그려도 이름 줄이 가려지는 카드가 그 칸에 있는가 */
+export function hasHidden(m, q, fp) {
+  const base = footprint(fp);
+  return hiddenNames(cardsIn(m, q), q, base, base.scales[base.scales.length - 1]).length > 0;
+}
+
+/**
+ * 가장 작게 그려도 이름 줄이 가려지는 칸만 다시 늘어놓은 모양. 카드가 속한 칸은 바꾸지 않는다.
+ * 그리는 데만 쓰고 회의에는 넣지 않는다. 고칠 것이 없으면 받은 회의를 그대로 돌려준다.
+ */
+export function tidyBoard(m, fp) {
+  const spots = {};
+  for (const q of QUADRANTS) if (hasHidden(m, q, fp)) Object.assign(spots, arrangeQuadrant(cardsIn(m, q), q, fp).spots);
+  if (!Object.keys(spots).length) return m;
+  return { ...m, cards: m.cards.map((c) => (spots[c.id] ? { ...c, ...spots[c.id] } : c)) };
+}
+
+/** 화면에 보이는 자리로 셈한 결과(next)에서 옮긴 카드만 받고, 나머지는 사람이 놓은 자리(m) 그대로 둔다 */
+export function onlyMoved(m, next, id) {
+  return { ...next, cards: next.cards.map((c) => (c.id === id ? c : findCard(m, c.id))) };
 }
 
 /** 두 카드가 겹치나(카드 전체) */
@@ -294,43 +341,41 @@ export function findSpot(m, id, x, y, fp) {
 }
 
 /**
- * 칸이 꽉 찼을 때: 그 칸 카드를 줄 맞춘 자리에 다시 놓는다. 카드마다 지금 자리에서 가까운 자리로 간다.
- * 줄 사이는 카드 높이만큼 벌리되, 모자라면 이름 줄만큼까지 좁혀 어긋나게 쌓는다. 칸은 바꾸지 않는다.
+ * 칸이 꽉 찼을 때: 그 칸 카드를 세로줄 몇 개로 다시 늘어놓는다. 왼쪽·오른쪽, 위·아래 차례는 지금 자리를 따른다.
+ * 카드 사이는 카드 높이만큼 벌리되, 모자라면 이름 줄만큼까지 좁혀 어긋나게 쌓는다. 칸은 바꾸지 않는다.
  * @param list [{id, x, y}] 칸 안 카드(새 카드 포함)
  * @returns {{spots: {[id]: {x, y}}, scale, fit: 'stacked'|'crowded'}}
  */
 export function arrangeQuadrant(list, q, fp) {
   const base = footprint(fp);
   const n = list.length;
-  const scale = scaleFor(n, q, base);
-  const f = scaled(base, scale);
-  const b = quadrantBounds(q, f);
-  const cols = Math.max(1, Math.min(n, Math.floor((b.x1 - b.x0) / (f.w + f.gap) + 1e-9) + 1));
-  const rows = Math.ceil(n / cols);
-  const dx = cols > 1 ? (b.x1 - b.x0) / (cols - 1) : 0;
-  const dy = rows > 1 ? Math.min(f.h + f.gap, (b.y1 - b.y0) / (rows - 1)) : 0;
   const r4 = (v) => Math.round(v * 10000) / 10000;
-  // 자리: 위 왼쪽부터 읽는 차례로 n개
-  const slots = [];
-  for (let i = 0; i < n; i++) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    slots.push({ x: r4(cols > 1 ? b.x0 + col * dx : (b.x0 + b.x1) / 2), y: r4(b.y1 - row * dy) });
-  }
-  // 카드마다 가까운 자리로(가장 가까운 짝부터 정해 카드가 멀리 뛰지 않게)
-  const pairs = [];
-  list.forEach((c, i) => slots.forEach((p, j) => pairs.push([Math.hypot((c.x - p.x) * f.ratio, c.y - p.y), i, j])));
-  pairs.sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
-  const usedC = new Set();
-  const usedS = new Set();
-  const spots = {};
-  for (const [, i, j] of pairs) {
-    if (usedC.has(i) || usedS.has(j)) continue;
-    usedC.add(i);
-    usedS.add(j);
-    spots[list[i].id] = slots[j];
-  }
-  return { spots, scale, fit: rows < 2 || dy >= f.title + f.gap - 1e-9 ? 'stacked' : 'crowded' };
+  const byX = list.slice().sort((u, v) => u.x - v.x || v.y - u.y);
+  const layouts = base.scales.map((scale) => {
+    const f = scaled(base, scale);
+    const b = quadrantBounds(q, f);
+    const cols = Math.max(1, Math.min(n, Math.floor((b.x1 - b.x0) / (f.w + f.gap) + 1e-9) + 1));
+    const top = b.y1 + f.h / 2;
+    const room = b.y1 - b.y0 + f.h;
+    const spots = {};
+    let ok = true;
+    for (let k = 0; k < cols; k++) {
+      const col = byX.slice(Math.floor((k * n) / cols), Math.floor(((k + 1) * n) / cols)).sort((u, v) => v.y - u.y);
+      const ds = col.map((c) => dim(f, c.id, scale));
+      const need = ds.reduce((sum, d, i) => sum + (i < ds.length - 1 ? d.title + f.lap : d.h), 0);
+      if (need > room + 1e-9) ok = false;
+      const slack = (room - need) / Math.max(1, col.length - 1);
+      let edge = top;
+      col.forEach((c, i) => {
+        // 세로줄이 하나면 품의 많고 적음(가로 자리)은 그대로 둔다
+        const x = cols > 1 ? b.x0 + (k * (b.x1 - b.x0)) / (cols - 1) : inside(c.x, b.x0, b.x1);
+        spots[c.id] = { x: r4(x), y: r4(Math.max(edge - ds[i].h / 2, top - room + ds[i].h / 2)) };
+        edge -= Math.max(0, Math.min(ds[i].title + f.lap + slack, ds[i].h + f.gap));
+      });
+    }
+    return { spots, scale, fit: ok ? 'stacked' : 'crowded' };
+  });
+  return layouts.find((l) => l.fit === 'stacked') || layouts[layouts.length - 1];
 }
 
 /**

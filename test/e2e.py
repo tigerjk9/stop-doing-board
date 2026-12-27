@@ -7,10 +7,11 @@
 흐름: 첫 화면 → 카드 만들기(목록·직접 쓰기·시간·의무 잠금) → 판(마우스로 끌기, 키보드로 옮기기, 칸 합계, 모래시계)
 → 스티커(사람마다 3장, 잠긴 카드 거절) → 그만둠 통(잠긴 카드는 덜 품 들게로) → 선언문(걱정과 대책, 인쇄, PNG, 파일, 링크)
 → 링크로 연 읽기 전용 선언문과 3월 돌아보기 → 새로 고침 → 회의 파일 내보내기·새 회의·깨진 파일·불러오기
-→ 키보드 초점 → 명암비 → 오프라인 → 움직임 줄이기 → 모바일(390px).
+→ 키보드 초점 → 명암비 → 오프라인 → 움직임 줄이기 → 모바일(390px)
+→ 되돌리기 → 한 장씩 놓기 → 순서 바꾸기 → 두 탭 → 인쇄 쪽 수 → 태블릿 폭(extra 함수) → 배포 바꿔치기(deploy_swap 함수).
 콘솔 오류·페이지 오류·외부 요청이 하나라도 있으면 실패. repo-forge 밖에서도 혼자 돈다.
 """
-import datetime, json, os, shutil, struct, sys, tempfile
+import datetime, http.server, json, os, random, re, shutil, struct, sys, tempfile, threading, time
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -58,7 +59,8 @@ def ready(page):
 
 
 def no_overflow(page):
-    return page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth + 1')
+    # 모바일 흉내에서는 innerWidth가 넘친 내용만큼 늘어나므로 정해 둔 화면 폭과 견준다
+    return page.evaluate('() => document.documentElement.scrollWidth') <= page.viewport_size['width'] + 1
 
 
 def meeting(page):
@@ -186,6 +188,462 @@ def contrast_bad(page, selectors, need=4.5):
         if v is not None and v < need:
             bad[sel] = v
     return bad
+
+
+def touch(cdp, page, a, z, steps=12):
+    """손가락 하나로 a에서 z까지"""
+    def send(kind, pts):
+        cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': x, 'y': y, 'id': 1} for x, y in pts]})
+    send('touchStart', [a])
+    for k in range(1, steps + 1):
+        send('touchMove', [(a[0] + (z[0] - a[0]) * k / steps, a[1] + (z[1] - a[1]) * k / steps)])
+        page.wait_for_timeout(16)
+    send('touchEnd', [])
+    page.wait_for_timeout(400)
+
+
+def pdf_pages(page):
+    return len(re.findall(rb'/Type\s*/Page\b(?!s)', page.pdf(prefer_css_page_size=True)))
+
+
+def big_meeting(n=32, place='tray', stops=0, note=''):
+    """카드 n장 회의. stops: 뒤에서부터 그만둠 통에 넣을 장수"""
+    names = ['학예회', '교내 그리기·글짓기 대회', '학년 교육과정 재구성 문서', '운동회', '현장체험학습 사전 답사', '행동특성 및 종합의견', '독서 골든벨', '학급 특색 활동 결과 보고']
+    cards = [{'id': f'c{i + 1}', 'title': f'{names[i % 8]} {i // 8 + 1}', 'hours': 4 + i % 9, 'mandatory': False, 'place': place, 'x': 0.7 if place == 'board' else None,
+              'y': 0.8 if place == 'board' else None} for i in range(n)]
+    for c in cards[n - stops:] if stops else []:
+        c.update(place='stop', x=None, y=None, worry=note, remedy=note)
+    return {'v': 1, 'title': '4학년 평가회', 'date': '2026-12-22', 'people': 6, 'perPerson': 3, 'cards': cards, 'votes': {'stop': [], 'focus': []}}
+
+
+# 첫 판(2026-12)의 워커와 화면을 줄인 것: 화면은 네트워크부터, 나머지는 담아 둔 것부터라 새 HTML과 옛 JS가 섞인다
+OLD_APP = {
+    '/': '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><main>옛 판</main><script type="module" src="js/main.js"></script>',
+    '/style.css': 'main { color: #222 }',
+    '/js/main.js': """window.__old = true;
+      const v = document.getElementById('view-make'); if (v) v.hidden = false;
+      addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));""",
+    '/sw.js': """const VERSION = 'sdb-old'; const SHELL = ['./', './index.html', './style.css', './js/main.js'];
+      self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
+      self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+      self.addEventListener('fetch', (e) => {
+        if (e.request.mode === 'navigate') {
+          e.respondWith(fetch(e.request).then((r) => { const x = r.clone(); caches.open(VERSION).then((c) => c.put('./index.html', x)); return r; }).catch(() => caches.match('./index.html')));
+          return;
+        }
+        e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
+      });""",
+}
+OLD_APP['/index.html'] = OLD_APP['/']
+
+
+def deploy_swap(b):
+    """배포 바꿔치기: 옛 워커가 깔린 기기에서 새 판을 연다. 같은 주소의 파일을 갈아 끼울 수 있는 작은 서버를 따로 띄운다"""
+    root = os.path.dirname(HERE)
+    site = {'files': OLD_APP, 'only': True, 'slow': 0}
+
+    class Site(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a):
+            super().__init__(*a, directory=root)
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path == '/sw.js':
+                time.sleep(site['slow'])
+            body = site['files'].get(path)
+            if body is None and not site['only']:
+                return super().do_GET()
+            self.send_response(200 if body is not None else 404)
+            kind = {'js': 'text/javascript', 'css': 'text/css'}.get(path.rsplit('.', 1)[-1], 'text/html')
+            self.send_header('Content-Type', f'{kind}; charset=utf-8')
+            self.end_headers()
+            self.wfile.write((body or '').encode())
+
+        def end_headers(self):  # Vercel처럼 늘 다시 묻게
+            self.send_header('Cache-Control', 'public, max-age=0, must-revalidate')
+            super().end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Site)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_port}/'
+    ctl = 'navigator.serviceWorker.controller !== null'
+
+    def new_site(slow=0.0, **files):
+        site.update(files=files, only=False, slow=slow)
+
+    def old_device():
+        """옛 판을 한 번 열어 옛 워커가 자리 잡은 기기"""
+        site.update(files=OLD_APP, only=True, slow=0)
+        c = b.new_context(viewport={'width': 1366, 'height': 860}, locale='ko-KR')
+        p = c.new_page()
+        p.on('pageerror', lambda e: report['page_errors'].append(str(e)))
+        p.loads = []
+        p.on('load', lambda: p.loads.append(p.url))
+        p.goto(url)
+        p.wait_for_function(ctl)
+        p.evaluate("(m) => localStorage.setItem('sdb-meeting-v1', JSON.stringify(m))", big_meeting(6))
+        p.loads.clear()
+        return c, p
+
+    fresh_js = 'document.documentElement.dataset.ready === "1" && !window.__old'
+
+    c, p = old_device()
+    new_site(slow=0.6)
+    p.goto(url)
+    check('배포 바꿔치기: 처음에는 새 HTML에 옛 JS가 섞인다(시험이 그 상황을 만든다)', p.evaluate('window.__old === true') and p.locator('#btn-undo').count() == 1)
+    p.wait_for_function(fresh_js)
+    check('저절로 한 번 다시 읽어 새 판이 된다. 회의는 그대로', len(p.loads) == 2 and len(meeting(p)['cards']) == 6 and p.evaluate("getComputedStyle(document.querySelector('.about')).display") == 'flex', p.loads)
+    p.locator('.step[data-step="make"]').click()
+    p.locator('.dc-remove').first.click()
+    p.locator('#btn-undo').click()
+    check('다시 읽은 화면에서 되돌리기가 된다', len(meeting(p)['cards']) == 6)
+    p.wait_for_timeout(1200)
+    check('되풀이해 읽지 않는다', len(p.loads) == 2, p.loads)
+
+    # 다음 배포: 담아 둔 판이 통째로 열렸다가(섞이지 않음) 새 판으로 한 번 바뀐다
+    sw = open(os.path.join(root, 'sw.js'), encoding='utf-8').read()
+    main = open(os.path.join(root, 'js', 'main.js'), encoding='utf-8').read()
+    html = open(os.path.join(root, 'index.html'), encoding='utf-8').read().replace('<body>', '<body data-next="1">')
+    p.evaluate("sessionStorage.clear()")
+    p2 = c.new_page()  # 회의하던 다른 탭
+    p2.goto(url)
+    p2.wait_for_function(fresh_js)
+    p2.wait_for_timeout(800)
+    p2.evaluate('window.__stay = true')
+    new_site(slow=0.6, **{'/sw.js': re.sub(r"VERSION = 'sdb-[^']*'", "VERSION = 'sdb-next'", sw), '/js/main.js': 'window.__next = true;\n' + main, '/': html, '/index.html': html})
+    p.loads.clear()
+    p.goto(url)
+    pair = '[!!document.body.dataset.next, !!window.__next]'
+    check('다음 배포: 첫 화면도 HTML과 JS가 같은 판', p.evaluate(pair) == [False, False], p.evaluate(pair))
+    p.wait_for_function('window.__next === true')
+    ready(p)
+    check('다음 배포도 한 번에 새 판으로', p.evaluate(pair) == [True, True] and len(p.loads) == 2, p.loads)
+    p2.wait_for_timeout(800)
+    check('회의하던 다른 탭은 다시 읽지 않는다', p2.evaluate('window.__stay === true'))
+    c.close()
+
+    c, p = old_device()
+    new_site(slow=0.8)
+    p.goto(url)
+    p.locator('#custom-title').click()
+    p.keyboard.type('치던 글')
+    p.wait_for_timeout(2500)
+    check('직접 쓰기 칸에 치던 글이 있으면 다시 읽기를 미룬다', p.evaluate("caches.keys()") != ['sdb-old'] and p.evaluate('window.__old === true')
+          and p.locator('#custom-title').input_value() == '치던 글', p.evaluate('caches.keys()'))
+    p.locator('#custom-title').fill('')
+    p.wait_for_function(fresh_js)
+    check('칸이 비면 새 판으로', len(p.loads) == 2)
+    token = p.evaluate("""async () => { const [d, c] = await Promise.all(['declaration', 'codec'].map((x) => import(`./js/${x}.js`)));
+      const m = window.__sdb.meeting(); m.cards[0].place = 'stop'; return c.packDeclaration(d.buildDeclaration(m)); }""")
+    c.close()
+
+    c, p = old_device()
+    new_site(slow=0.6)
+    p.goto('about:blank')  # 같은 화면 안의 해시 이동이 아니라 새로 열기
+    p.goto(f'{url}#d={token}')
+    p.wait_for_function(fresh_js)
+    check('받은 선언문 링크도 주소를 지키고 새 판으로 열린다', p.url == f'{url}#d={token}' and p.locator('#view-shared').is_visible(), p.url)
+    c.close()
+
+    c = b.new_context()
+    p = c.new_page()
+    loads = []
+    p.on('load', lambda: loads.append(1))
+    p.goto(url)
+    p.wait_for_function(ctl)
+    p.wait_for_timeout(700)
+    check('첫 방문에는 다시 읽지 않는다', len(loads) == 1, loads)
+    c.close()
+    srv.shutdown()
+    srv.server_close()
+
+
+def extra(b):
+    """되돌리기 · 한 장씩 놓기 · 다시 늘어놓기 · 순서 바꾸기 · 인쇄 쪽 수 · 두 탭 · 뒤로 가기"""
+    ctx = b.new_context(viewport={'width': 1366, 'height': 650}, locale='ko-KR', accept_downloads=True)
+    ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=URL.rstrip('/'))
+
+    def fresh(m, step='board', c=ctx):
+        p = c.new_page()
+        watch(p)
+        p.goto(URL, wait_until='networkidle')
+        p.evaluate("([m, s]) => { localStorage.setItem('sdb-meeting-v1', JSON.stringify(m)); localStorage.setItem('sdb-settings', JSON.stringify({ step: s })); }", [m, step])
+        p.reload(wait_until='networkidle')
+        ready(p)
+        return p
+
+    def votes(p):
+        return sum(len(x) for k in meeting(p)['votes'].values() for x in k)
+
+    # 되돌리기: 옛 회의 파일(순서 칸이 없는 판)로 시작한다
+    old = json.load(open(FIXTURE, encoding='utf-8'))
+    p = fresh(old['meeting'])
+    m0 = meeting(p)
+    check('옛 회의 파일이 그대로 열린다', 'order' not in m0 and m0['votes'] == old['meeting']['votes'] and len(m0['cards']) == 24)
+    v0 = votes(p)
+    check('되돌릴 것이 없으면 단추가 꺼진 모양', p.locator('#btn-undo').get_attribute('aria-disabled') == 'true')
+    card_el(p, '현장체험학습 사전 조사지').click()
+    p.locator('#card-panel [data-place="tray"]').click()
+    check('놓을 카드로 되돌리면 스티커가 떨어지고 알림에 되돌리기', votes(p) == v0 - 3 and '스티커 3장을 뗐어요' in toast_text(p) and p.locator('.toast-undo').is_visible())
+    p.wait_for_timeout(300)
+    tb, pb = p.locator('#toast').bounding_box(), p.locator('#card-panel').bounding_box()
+    check('알림이 옮기기 상자를 가리지 않는다', tb['y'] + tb['height'] <= pb['y'], (tb, pb))
+    p.locator('.toast-undo').click()
+    check('알림의 되돌리기로 스티커와 자리가 돌아온다', votes(p) == v0 and card_by_title(p, '현장체험학습 사전 조사지')['place'] == 'board' and '되돌렸어요' in toast_text(p)
+          and active(p, 'el => el.id') == 'btn-undo')
+    p.locator('.step[data-step="make"]').click()
+    n = p.locator('#people')
+    for blank in ['', None]:
+        n.fill('')
+        n.press('Tab')
+    check('모인 사람을 비우면 이전 값으로, 스티커는 그대로', n.input_value() == '6' and votes(p) == v0 and '숫자로' in toast_text(p))
+    n.fill('1')
+    n.press('Tab')
+    check('사람 수를 줄이면 스티커가 떨어진다', votes(p) < v0 and p.locator('.toast-undo').is_visible())
+    p.keyboard.press('Escape')
+    p.locator('#deck .lock').first.focus()
+    p.keyboard.press('Control+z')
+    check('Ctrl+Z로 사람 수와 스티커가 돌아온다', votes(p) == v0 and n.input_value() == '6')
+    deck_row(p, '학예회').locator('.dc-remove').click()
+    check('카드 빼기에도 되돌리기', len(meeting(p)['cards']) == 23 and p.locator('.toast-undo').is_visible())
+    p.keyboard.press('Control+z')
+    check('뺀 카드가 돌아온다', len(meeting(p)['cards']) == 24)
+    hs = p.locator('.dc-hours-in')
+    hs.nth(0).focus()
+    p.keyboard.press('Enter')
+    check('시간 칸에서 Enter는 다음 카드 시간 칸으로', p.evaluate("[...document.querySelectorAll('.dc-hours-in')].indexOf(document.activeElement)") == 1)
+    p.locator('.step[data-step="decl"]').click()
+    ta = p.locator('.wr textarea').first
+    was = ta.input_value()
+    ta.focus()
+    p.keyboard.type('abc def', delay=20)
+    typed = ta.input_value()
+    p.keyboard.press('Control+z')
+    check('글 칸의 Ctrl+Z는 브라우저가 맡는다', len(ta.input_value()) < len(typed) and active(p, 'el => el.tagName') == 'TEXTAREA', (typed, ta.input_value()))
+    ta.fill(was)
+    p.wait_for_timeout(4200)
+    ta.fill('새로 쓴 걱정')
+    p.locator('#btn-undo').click()
+    check('이어 친 글은 한 번에 되돌아온다', p.locator('.wr textarea').first.input_value() == was, p.locator('.wr textarea').first.input_value())
+    p.close()
+
+    # 한 장씩 놓기: 단추와 숫자 키로 끝까지, 접힌 뒤 칸은 그대로이고 이름이 보인다
+    p = fresh(big_meeting(24))
+    p.locator('#deal-on').click()
+    check('한 장씩 놓기: 큰 글자와 남은 장수', p.locator('#deal-left').inner_text() == '남은 카드 24장'
+          and p.evaluate("parseFloat(getComputedStyle(document.querySelector('#deal .c-title')).fontSize)") >= 28)
+    check('판에 놓기 단추도 2×2', p.evaluate("""() => { const [a, b, c, d] = [...document.querySelectorAll('#deal .q-pick button')].map((x) => x.getBoundingClientRect());
+        return a.x === c.x && b.x === d.x && a.y === b.y && c.y === d.y && b.x > a.x && c.y > a.y; }"""))
+    p.locator('#deal .q-pick [data-q="tl"]').dblclick()
+    check('칸 단추를 더블클릭해도 한 장만 놓인다', [c['place'] for c in meeting(p)['cards']].count('board') == 1)
+    p.keyboard.press('Control+z')
+    p.locator('#file-menu summary').click()
+    p.keyboard.press('1')
+    check('회의 파일 메뉴가 열려 있으면 숫자를 받지 않는다', [c['place'] for c in meeting(p)['cards']].count('board') == 0)
+    p.locator('#file-menu summary').click()
+    p.keyboard.press('1')
+    check('메뉴를 닫으면 바로 숫자로 놓는다', [c['place'] for c in meeting(p)['cards']].count('board') == 1)
+    p.keyboard.press('Control+z')
+    first = p.locator('#deal .c-title').inner_text()
+    p.keyboard.press('0')
+    check('건너뛰면 뒤로 간다', p.locator('#deal .c-title').inner_text() != first and '건너뛴 카드 1장' in p.locator('#deal-left').inner_text())
+    want = {}
+    random.seed(5)
+    for i in range(24):
+        cur = p.locator('#deal .card').get_attribute('data-id')
+        k = random.choice([1, 2, 3, 4, 4])
+        want[cur] = {1: 'tl', 2: 'tr', 3: 'bl', 4: 'br'}[k]
+        if i % 2:
+            p.keyboard.press(str(k))
+        else:
+            p.locator(f'#deal .q-pick [data-q="{want[cur]}"]').click()
+        if i == 10:
+            p.wait_for_timeout(320)
+            p.keyboard.press('Control+z')
+            check('되돌리면 방금 카드가 다시 나온다', p.locator('#deal .card').get_attribute('data-id') == cur)
+            p.keyboard.press(str(k))
+        p.wait_for_timeout(320)  # 같은 칸을 0.3초 안에 이어 누르면 더블클릭으로 본다
+    p.wait_for_timeout(900)
+    check('끝까지 놓으면 상자가 닫히고 초점은 스티커 붙이기로', p.locator('#deal').is_hidden() and active(p, 'el => el.id') == 'vote-toggle')
+    check('접혀 판이 넓어진 뒤에도 모든 카드가 고른 칸 그대로', {c['id']: quadrant(c) for c in meeting(p)['cards']} == want)
+    check('낮은 화면(1366×650)에서 이름이 가려지지 않는다', not titles_clear(p), titles_clear(p))
+    shot(p, 'desktop-8-low-screen.png')
+    raw = "localStorage.getItem('sdb-meeting-v1')"
+    spots = "[...document.querySelectorAll('#board-cards .card')].map((c) => c.style.getPropertyValue('--x') + c.style.getPropertyValue('--y')).join()"
+    saved, held = p.evaluate(raw), meeting(p)
+    p.set_viewport_size({'width': 1366, 'height': 768})
+    p.wait_for_timeout(300)
+    p.set_viewport_size({'width': 1366, 'height': 650})
+    p.wait_for_timeout(300)
+    at0 = p.evaluate(spots)
+    for w, h in ((390, 844), (1024, 768), (1920, 1080), (1366, 650)):
+        p.set_viewport_size({'width': w, 'height': h})
+        p.wait_for_timeout(300)
+    check('여러 크기를 돌아와도 회의와 저장값이 그대로이고, 보이는 자리도 같다', p.evaluate(raw) == saved and meeting(p) == held and p.evaluate(spots) == at0)
+    p.keyboard.press('Escape')
+    p.locator('.step[data-step="make"]').click()
+    p.locator('.step[data-step="board"]').click()
+    p.reload(wait_until='networkidle')
+    ready(p)
+    check('탭을 다시 열어도 저장값이 그대로', p.evaluate(raw) == saved and meeting(p) == held)
+    p.set_viewport_size({'width': 1024, 'height': 768})
+    p.wait_for_timeout(400)
+    p.set_viewport_size({'width': 1536, 'height': 730})
+    check('창 크기를 바꿔도 칸은 그대로, 이름이 보인다', {c['id']: quadrant(c) for c in meeting(p)['cards']} == want and not titles_clear(p))
+    p.locator('#board-cards .card').first.focus()
+    p.keyboard.press('Enter')
+    sel = p.locator('#board-cards .card[aria-pressed="true"]').get_attribute('data-id')
+    for k, q in ((2, 'tr'), (3, 'bl')):
+        p.keyboard.press(str(k))
+        check(f'고른 카드에서 숫자 {k}', p.locator(f'.card[data-id="{sel}"]').get_attribute('data-q') == q)
+    p.keyboard.press('Escape')
+    one = p.locator(f'#board-cards .card[data-id="{sel}"]')
+    one.focus()
+    p.keyboard.press('Shift+ArrowRight')
+    p.keyboard.press('Shift+ArrowUp')
+    p.keyboard.press('Control+z')
+    check('Shift+화살표는 한 번이 되돌리기 한 단계', one.get_attribute('data-q') == 'br')
+    p.close()
+
+    # 동점과 화면 크기: 한자리에 몰린 카드들이 화면마다 다시 늘어놓여도 집중할 셋은 같고, 화살표는 보이는 자리에서 움직인다
+    tie = big_meeting(14, place='board')
+    for i, c in enumerate(tie['cards']):
+        c.update(x=0.62 + (i * 5 % 14) * 0.02, y=0.2 + (i * 3 % 14) * 0.004)
+    tie['votes'] = {'stop': [], 'focus': [['c1', 'c5', 'c9'], ['c2', 'c6', 'c10'], ['c3', 'c7', 'c14']]}
+    p = fresh(tie)
+    picks = "Promise.all([import('./js/declaration.js')]).then(([d]) => d.buildDeclaration(window.__sdb.meeting()).focus.map((x) => x.title))"
+    three = p.evaluate(picks)
+    check('몰린 카드가 다시 늘어놓여 이름이 보인다(회의의 자리는 그대로)', not titles_clear(p) and [(c['x'], c['y']) for c in meeting(p)['cards']] == [(c['x'], c['y']) for c in tie['cards']], titles_clear(p))
+    for w, h in ((1920, 1080), (390, 844), (1366, 650)):
+        p.set_viewport_size({'width': w, 'height': h})
+        p.wait_for_timeout(250)
+        check(f'{w}px에서도 동점인 집중할 셋이 같다', p.evaluate(picks) == three)
+    others = [c for c in meeting(p)['cards'] if c['id'] != 'c3']
+    el = p.locator('#board-cards .card[data-id="c3"]')
+    p.wait_for_timeout(300)
+    x0, seen0 = el.bounding_box(), p.evaluate(spots).split(',')
+    el.focus()
+    way = 'ArrowUp' if x0['y'] > p.locator('.q-br').bounding_box()['y'] + 60 else 'ArrowDown'
+    p.keyboard.press(way)
+    p.wait_for_timeout(400)
+    x1, seen1 = el.bounding_box(), p.evaluate(spots).split(',')
+    check('화살표는 보이는 자리에서 조금만 움직이고 다른 카드는 가만히', 3 < abs(x1['y'] - x0['y']) < 60 and abs(x1['x'] - x0['x']) < 12 and sum(a != b for a, b in zip(seen0, seen1)) == 1
+          and [c for c in meeting(p)['cards'] if c['id'] != 'c3'] == others, (x0, x1))
+    p.close()
+
+    # 순서 바꾸기: 다섯째 자리를 정하고 링크·그림·회의에 실린다
+    p = fresh(big_meeting(12, place='board', stops=7, note='짧은 걱정입니다.'), 'decl')
+    items = p.locator('.ds-stops .ds-item')
+    seven = items.all_inner_texts()
+    check('동점 안내와 순서 단추', '세모 단추로' in p.locator('#decl-notes').inner_text() and p.locator('.ds-stops .mv-btn').count() == 14)
+    p.locator('.ds-stops li', has_text=seven[5]).locator('.mv-btn').first.click()
+    seven[4], seven[5] = seven[5], seven[4]
+    check('여섯째를 다섯 안으로 올린다. 초점은 그 단추', items.all_inner_texts() == seven and active(p, "el => el.getAttribute('aria-label')") == f'{seven[4]} 위로')
+    check('순서를 정한 뒤에는 동점을 다시 묻지 않는다', '같은 카드가 있어요' not in p.locator('#decl-notes').inner_text())
+    p.locator('#btn-share').click()
+    p.wait_for_timeout(300)
+    link = p.evaluate('navigator.clipboard.readText()')
+    p.locator('#btn-png').focus()
+    with p.expect_download():
+        p.keyboard.press('Enter')
+    p.wait_for_timeout(200)
+    check('그림을 받은 뒤 초점 유지', active(p, 'el => el.id') == 'btn-png')
+    drawn = p.evaluate("""async () => { const [a, b, c] = await Promise.all(['png', 'declaration', 'store'].map((x) => import(`./js/${x}.js`)));
+      const d = b.buildDeclaration(c.loadMeeting(localStorage).meeting);
+      return a.layoutDeclaration(document.createElement('canvas').getContext('2d'), d).ops.filter((o) => o.k === 't').map((o) => o.t); }""")
+    check('그림에도 바꾼 순서', [t for t in drawn if t in seven[:5]][:5] == seven[:5], drawn[:20])
+    p.locator('.wr textarea').first.fill('고친 걱정')
+    check('고치면 옛 링크 상자를 치우고 알린다', p.locator('.share-box').count() == 0 and '고치기 전' in p.locator('.share-stale').inner_text())
+    p.locator('#btn-share').click()
+    p.wait_for_selector('.share-box')
+    p.locator('.ds-stops .mv-btn').nth(1).click()
+    check('링크를 복사한 뒤 순서를 바꿔도 알린다', p.locator('.share-box').count() == 0 and p.locator('.share-stale').is_visible())
+    p.locator('#btn-undo').click()
+    check('되돌려 링크와 같아지면 링크 상자가 돌아온다', p.locator('.share-stale').count() == 0 and p.locator('.share-box').is_visible()
+          and p.locator('.share-input').bounding_box()['height'] >= 44)
+    q = ctx.new_page()
+    watch(q)
+    q.goto(URL, wait_until='networkidle')
+    ready(q)
+    q.evaluate('(u) => { location.href = u; }', link)
+    q.wait_for_selector('#view-shared:not([hidden])')
+    check('링크에도 바꾼 순서', q.locator('.ds-stops .ds-list').first.locator('.ds-item').all_inner_texts() == seven[:5])
+    q.locator('#btn-review').click()
+    q.locator('.rv').nth(0).get_by_role('button', name='줄여서 했어요').click()
+    q.locator('.rv-memo textarea').fill('3월에 다시 보았다.')
+    q.emulate_media(media='print')
+    said = q.locator('#shared-host').inner_text()
+    check('3월 돌아보기 인쇄: 표시한 말과 한 줄', '줄여서 했어요' in said and '3월에 다시 보았다.' in said and q.locator('.rv').first.is_hidden())
+    q.emulate_media(media='screen')
+    q.go_back()
+    q.wait_for_selector('#steps:not([hidden])')
+    check('뒤로 가면 내 회의로 돌아온다', q.locator('#view-shared').is_hidden() and len(meeting(q)['cards']) == 12)
+
+    # 두 탭: 한쪽에서 고치면 다른 쪽이 다시 읽는다
+    q.locator('.step[data-step="make"]').click()
+    q.locator('#custom-title').fill('다른 탭에서 만든 일')
+    q.keyboard.press('Enter')
+    p.bring_to_front()
+    p.wait_for_timeout(500)
+    check('다른 탭에서 고친 회의를 다시 읽는다', len(meeting(p)['cards']) == 13 and '다른 탭' in toast_text(p), toast_text(p))
+    check('다시 읽은 탭의 되돌리기 기록은 빈다', p.locator('#btn-undo').get_attribute('aria-disabled') == 'true')
+    p.locator('#btn-undo').click(force=True)
+    check('그래서 다른 탭에서 만든 것을 되돌리기로 덮지 못한다', len(meeting(p)['cards']) == 13)
+    p.locator('.wr textarea').first.fill('두 탭 모두 남는다')
+    q.wait_for_timeout(300)
+    check('덮어쓰지 않는다', len(meeting(q)['cards']) == 13 and any(c['worry'] == '두 탭 모두 남는다' for c in meeting(q)['cards']))
+    q.close()
+    p.close()
+
+    # 인쇄 쪽 수
+    five = big_meeting(16, place='board', stops=5, note='아이들이 아쉬워할 수 있어 학급에서 작은 발표로 대신합니다.')
+    for i in (0, 1, 2):
+        five['cards'][i].update(place='lighten', x=None, y=None, how='자료를 학년이 함께 만들어 씁니다.')
+        five['votes']['focus'].append(['c5', 'c6', 'c7'])
+    p = fresh(five, 'decl')
+    check('인쇄: 다섯·셋·덜 품 들게 셋·짧은 걱정과 대책이 A4 한 장', p.locator('.ds-focus .ds-list').first.locator('li').count() == 3 and pdf_pages(p) == 1, pdf_pages(p))
+    check('푸터는 화면에는 나온다', p.locator('.about').is_visible())
+    p.emulate_media(media='print')
+    check('푸터는 인쇄에 나오지 않는다', p.locator('.about').is_hidden())
+    p.emulate_media(media='screen')
+    p.locator('.step[data-step="board"]').click()
+    p.emulate_media(media='print')
+    p.wait_for_timeout(200)
+    check('판 단계에서 인쇄하면 판이 글로 나온다', p.locator('.pb-grid li').count() == 8 and p.locator('#print-board').is_visible() and pdf_pages(p) == 1)
+    p.close()
+    p = fresh(big_meeting(24, place='board', stops=20, note='긴 걱정입니다. ' * 14), 'decl')
+    check('넘치면 다음 쪽으로 이어진다', 2 <= pdf_pages(p) <= 5, pdf_pages(p))
+    p.close()
+    p = fresh({**five, 'cards': [], 'votes': {}}, 'make')
+    p.emulate_media(media='print')
+    p.wait_for_timeout(200)
+    check('카드가 없을 때 인쇄하면 무엇을 할지 나온다', '1단계에서 카드를 만들고' in p.locator('#print-board').inner_text())
+    p.close()
+
+    # 태블릿 폭: 머리 단추는 한 줄, 놓을 카드 띠에서 손가락으로 끌어 판에 놓기
+    tctx = b.new_context(viewport={'width': 1024, 'height': 768}, has_touch=True, locale='ko-KR')
+    p = fresh(big_meeting(10), 'board', tctx)
+    ys = p.evaluate("[...document.querySelectorAll('.step')].map((x) => x.offsetTop)")
+    check('1024px: 단계 단추가 한 줄, 가로 넘침 없음', len(set(ys)) == 1 and no_overflow(p), ys)
+    p.wait_for_timeout(400)
+    cdp = tctx.new_cdp_session(p)
+    touch(cdp, p, center(p, '#deal .card'), board_point(p, 0.7, 0.7))
+    check('1024px: 크게 낸 카드를 손가락으로 끌어 놓기', card_by_title(p, '학예회 1')['place'] == 'board')
+    p.locator('#deal-off').click()
+    p.wait_for_timeout(300)
+    c0 = p.locator('#tray .card').first.bounding_box()
+    touch(cdp, p, (c0['x'] + 60, c0['y'] + 30), board_point(p, 0.12, 0.7))
+    check('1024px: 띠에서 아래로 끌어 놓기', [c['place'] for c in meeting(p)['cards']].count('board') == 2)
+    small = p.evaluate("""() => [...document.querySelectorAll('button, a[href], summary')].filter((e) => e.offsetParent && !e.closest('#board-cards') && !e.matches('.skip')
+      && (e.offsetHeight < 43.5 || e.offsetWidth < 43.5)).map((e) => `${e.id || e.className} ${e.offsetWidth}x${e.offsetHeight}`)""")
+    check('터치 대상 44px 이상', not small, small)
+    bad = contrast_bad(p, ['.deal-left', '.cp-btn', '.about p', '.about a', '.vote-hint', '.tray-add', '.seg-btn'])
+    check('새 화면 글자 명암비 4.5 이상', not bad, bad)
+    tctx.close()
+    ctx.close()
 
 
 def run():
@@ -524,8 +982,17 @@ def run():
         page.locator('#file-menu summary').click()
         page.locator('#btn-reset').click()
         check('새 회의는 한 번 더 눌러야', '한 번 더' in page.locator('#btn-reset').inner_text() and len(meeting(page)['cards']) == 8)
+        page.wait_for_timeout(900)
         page.locator('#btn-reset').click()
         check('새 회의', len(meeting(page)['cards']) == 0 and page.locator('#view-make').is_visible())
+        page.locator('.toast-undo').click()
+        check('새 회의도 알림의 되돌리기로 돌아온다(보던 단계까지, 저장까지)', meeting(page) == snap and page.locator('#view-board').is_visible()
+              and page.evaluate("JSON.parse(localStorage.getItem('sdb-meeting-v1')).meeting.cards.length") == 8)
+        page.locator('#file-menu summary').click()
+        page.locator('#btn-reset').dblclick()
+        check('더블클릭 한 번으로는 지워지지 않는다', len(meeting(page)['cards']) == 8)
+        page.wait_for_timeout(900)
+        page.locator('#btn-reset').click()
         bad_path = os.path.join(TMP, 'bad.json')
         with open(bad_path, 'w', encoding='utf-8') as f:
             json.dump({'app': 'stop-doing-board', 'v': 1, 'meeting': {'cards': [{'title': '학예회', 'hours': '많이'}]}}, f, ensure_ascii=False)
@@ -628,9 +1095,11 @@ def run():
         for t in ['학예회', '운동회', '현장체험학습 사전 조사지']:
             m.locator('#seed-groups .chip', has_text=t).first.tap()
         check('모바일 카드 만들기 가로 넘침 없음', no_overflow(m) and m.locator('.deck-card').count() == 3)
-        m.locator('#go-board').tap()
+        check('모바일: 아래 띠에 카드 수와 판으로 가져가기', m.locator('#strip-count').inner_text() == '카드 3장' and m.locator('#go-board-strip').bounding_box()['y'] < 844)
+        m.locator('#go-board-strip').tap()
         m.wait_for_timeout(900)
-        m.locator('#tray .card').first.tap()
+        check('모바일: 한 장씩 놓기가 기본, 판이 가까이', m.locator('#deal').is_visible() and m.locator('#board').bounding_box()['y'] < 640, m.locator('#board').bounding_box())
+        m.locator('#deal .card').tap()
         check('모바일: 카드를 누르면 옮기기 상자', m.locator('#card-panel').is_visible())
         m.locator('#card-panel [data-q="br"]').tap()
         check('모바일: 칸 단추로 판에 놓기', m.locator('#board-cards .card').count() == 1)
@@ -644,10 +1113,18 @@ def run():
         m.locator('#board').scroll_into_view_if_needed()
         m.wait_for_timeout(300)
         shot(m, 'mobile-2-board.png')
+        m.evaluate('window.scrollTo(0, 0)')
+        cdp = mctx.new_cdp_session(m)
+        r0 = m.locator('#board-cards .card').first.bounding_box()
+        touch(cdp, m, (r0['x'] + 30, r0['y'] + 8), (r0['x'] + 30, r0['y'] - 392))
+        check('모바일: 판 위 카드를 위로 밀면 화면이 넘어가고 카드는 그대로', m.evaluate('scrollY') > 150 and m.locator('#drag-layer .ghost').count() == 0
+              and [c['place'] for c in meeting(m)['cards']].count('board') == 16, m.evaluate('scrollY'))
         m.locator('.step[data-step="decl"]').tap()
         check('모바일 선언문 가로 넘침 없음', no_overflow(m))
         shot(m, 'mobile-3-declaration.png', full=True)
         mctx.close()
+        extra(b)
+        deploy_swap(b)
         b.close()
 
     check('콘솔 오류 0', not report['console_errors'], report['console_errors'])

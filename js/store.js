@@ -83,6 +83,10 @@ export function normalizeMeeting(raw, today = todayISO()) {
       });
     });
   }
+  // 선언문에서 손으로 바꾼 순서(없으면 옛 판). 없는 카드와 겹친 것은 버린다
+  const known = (l) => (Array.isArray(l) ? l.filter((id, i) => byId.has(id) && l.indexOf(id) === i) : []);
+  const order = { stop: known(raw.order?.stop), focus: known(raw.order?.focus) };
+  if (order.stop.length || order.focus.length) base.order = order;
   return resizeVoting({ ...base, seq, cards, people, perPerson, votes }, people, perPerson);
 }
 

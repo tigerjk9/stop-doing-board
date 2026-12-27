@@ -65,6 +65,7 @@ test('resizeVoting: 사람을 줄이면 그 사람 스티커가 빠지고, 장�
   assert.deepEqual(r.votes.stop[7], []);
   assert.equal(resizeVoting(m, 0, 0).people, 1, '최소 1명 1장');
   assert.equal(resizeVoting(m, 99, 99).perPerson, 10);
+  for (const bad of ['', '  ', 'x', undefined, NaN]) assert.deepEqual(resizeVoting(m, bad, bad), m, `빈 칸·글자(${bad})는 이전 값 그대로`);
 });
 
 test('rankByStop: 스티커 많은 순 → 시간 큰 순 → 만든 순', () => {
