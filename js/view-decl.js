@@ -164,6 +164,15 @@ function reorder(kind, x, dir) {
 let link = null;
 const STALE = h('p', { class: 'note share-stale' }, "선언문을 고쳤어요. 아까 복사한 링크에는 고치기 전 내용이 담겨 있으니 '링크 복사'를 다시 눌러 주세요.");
 
+/** 다른 회의로 바뀔 때 링크를 거두거나(null) 되돌릴 때 다시 놓는다. 앞의 것을 돌려준다 */
+export function swapLink(next) {
+  const was = link;
+  was?.box.remove();
+  STALE.remove();
+  link = next;
+  return was;
+}
+
 /** 링크를 만든 뒤 내용이 달라졌으면 옛 링크 상자를 치우고 다시 복사하라고 알린다. 되돌려 같아지면 상자가 돌아온다 */
 export function markStale(d = link && buildDeclaration(ctx.meeting)) {
   const want = !link || isEmptyDeclaration(d) ? null : JSON.stringify(toCompact(d)) === link.text ? link.box : STALE;
