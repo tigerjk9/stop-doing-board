@@ -2,7 +2,7 @@
 import { $, h, typing } from './dom.js';
 import { loadMeeting, saveMeeting, loadSettings, saveSettings, exportMeeting, importMeeting, storageWorks, APP, KEY } from './store.js';
 import { createHistory } from './history.js';
-import { emptyMeeting } from './board.js';
+import { emptyMeeting, newMid } from './board.js';
 import { todayISO } from './format.js';
 import { readDeclarationHash, unpackDeclaration, canCompress } from './codec.js';
 import { fromCompact } from './declaration.js';
@@ -212,7 +212,8 @@ function wireTools() {
     if (!r.ok) { toast(`불러오지 못했어요. ${r.error}`, 'warn'); return; }
     const had = ctx.meeting.cards.length;
     board.reset();
-    commit(r.meeting, { render: false, label: '회의 파일 불러오기' });
+    // 불러온 회의는 늘 새 표식을 받는다: 같은 파일을 틀로 여러 번 불러도 앞 회의의 링크와 섞이지 않는다
+    commit({ ...r.meeting, mid: newMid() }, { render: false, label: '회의 파일 불러오기' });
     go(r.meeting.cards.some((c) => c.place !== 'tray') ? 'board' : 'make');
     toast(`회의 파일을 불러왔어요. 카드 ${r.meeting.cards.length}장.${had ? ` 하던 회의(카드 ${had}장)는 되돌리기로 다시 열 수 있어요.` : ''}`, '', { undo: true });
   });

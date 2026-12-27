@@ -164,13 +164,13 @@ test('손으로 바꾼 순서: 왕복하고, 없는 카드는 버리고, 옛 판
   assert.deepEqual(normalizeMeeting({ ...m, order: { stop: ['zz', ids.a, ids.a, 3], focus: 'x' } }).order, { stop: [ids.a], focus: [] });
 });
 
-test('회의 표식(mid): 회의마다 다르고, 파일을 오가도 그대로. 옛 파일은 불러올 때마다 새로 받는다', () => {
+test('회의 표식(mid): 회의마다 다르고 저장을 오가도 그대로. 옛 저장에는 없는 대로 둔다', () => {
   const m = emptyMeeting('2026-12-27');
   assert.match(m.mid, /^[a-z0-9]{8}$/);
   assert.notEqual(m.mid, emptyMeeting('2026-12-27').mid);
   assert.equal(importMeeting(exportMeeting(m)).meeting.mid, m.mid);
-  const old = JSON.stringify({ v: 1, cards: [] });
-  const [a, b] = [importMeeting(old).meeting.mid, importMeeting(old).meeting.mid];
-  assert.ok(a && b && a !== b);
+  const st = memStorage();
+  st.setItem(KEY, JSON.stringify({ v: 1, cards: [] }));
+  assert.equal(loadMeeting(st).meeting.mid, undefined, '읽을 때마다 새로 붙이면 두 탭의 표식이 달라진다');
   for (const mid of ['<b>', undefined, null, true, 12, ['abc'], 'a'.repeat(17)]) assert.equal('mid' in normalizeMeeting({ v: 1, cards: [], mid }), false, String(mid));
 });
