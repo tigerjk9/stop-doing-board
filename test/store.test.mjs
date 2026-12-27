@@ -172,5 +172,5 @@ test('회의 표식(mid): 회의마다 다르고, 파일을 오가도 그대로.
   const old = JSON.stringify({ v: 1, cards: [] });
   const [a, b] = [importMeeting(old).meeting.mid, importMeeting(old).meeting.mid];
   assert.ok(a && b && a !== b);
-  assert.equal('mid' in normalizeMeeting({ v: 1, cards: [], mid: '<b>' }), false);
+  for (const mid of ['<b>', undefined, null, true, 12, ['abc'], 'a'.repeat(17)]) assert.equal('mid' in normalizeMeeting({ v: 1, cards: [], mid }), false, String(mid));
 });

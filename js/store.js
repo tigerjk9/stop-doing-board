@@ -31,7 +31,7 @@ export function normalizeMeeting(raw, today = todayISO()) {
   if (raw.cards.length > MAX_CARDS) fail(`카드가 너무 많아요(${MAX_CARDS}장까지).`);
 
   const base = emptyMeeting(/^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : today);
-  if (/^[a-z0-9]{1,16}$/.test(raw.mid)) base.mid = raw.mid; else delete base.mid;
+  if (typeof raw.mid === 'string' && /^[a-z0-9]{1,16}$/.test(raw.mid)) base.mid = raw.mid; else delete base.mid;
   base.title = cleanText(raw.title, 80);
   const ids = new Set();
   const cards = [];
@@ -96,13 +96,13 @@ export function exportMeeting(m, now = new Date()) {
   return JSON.stringify({ app: APP, v: VERSION, savedAt: now.toISOString(), meeting: m }, null, 2);
 }
 
+/** 표식이 없는 옛 회의 파일은 불러올 때 새 표식을 받는다 */
+const marked = (m) => (m.mid ? m : { ...m, mid: newMid() });
+
 /**
  * 회의 파일 글 → {ok:true, meeting} | {ok:false, error}
  * 감싼 꼴({app, v, meeting})과 회의만 있는 꼴을 모두 받는다.
  */
-/** 표식이 없는 옛 회의 파일은 불러올 때 새 표식을 받는다 */
-const marked = (m) => (m.mid ? m : { ...m, mid: newMid() });
-
 export function importMeeting(text, today) {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, error: '빈 파일이에요.' };
   if (text.length > MAX_FILE) return { ok: false, error: '파일이 너무 커요.' };
